@@ -111,10 +111,6 @@
 		loading = true;
 		fetchError = null;
 		try {
-            if (onMediaItemLoaded && !itemLoadedNotified) {
-                itemLoadedNotified = true;
-                onMediaItemLoaded(mediaItem);
-            }
 			mediaItem = await getItem({
 				barcode: item.mediaId || item.id,
 				context: checkoutContext
