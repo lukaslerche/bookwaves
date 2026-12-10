@@ -1,10 +1,9 @@
 import { loadMiddlewareReaders } from '#lib/server/middlewareReaders.js';
-import type { TaggingConfig } from '#lib/server/config.js';
 
 export async function load() {
 	const { config, middlewareReaders } = await loadMiddlewareReaders({ operatingMode: 'host' });
 
-	const tagging = (config as { tagging?: TaggingConfig }).tagging;
+	const tagging = config.tagging;
 	const taggingFormats = tagging?.formats ?? [];
 	const focus = tagging?.focus;
 	const whitelist = (tagging?.whitelist?.values ?? [])
@@ -16,6 +15,7 @@ export async function load() {
 		middlewareReaders,
 		whitelist,
 		focus,
-		taggingFormats
+		taggingFormats,
+		labelFormatAsLocation: tagging?.label_format_as_location ?? false
 	};
 }

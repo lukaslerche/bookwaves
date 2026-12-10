@@ -10,6 +10,8 @@
 	"inspector_description": "Tags im Feld eines Lesegeräts prüfen und bearbeiten",
 	"tagging_label": "Etikettierung",
 	"tagging_description": "Batch-RFID-Tags aus Barcodes schreiben",
+	"tagging_format_label": "Format",
+	"tagging_location_label": "Standort",
 	"admin_label": "Administration",
 	"admin_description": "RFID-Einstellungen anzeigen und bearbeiten",
 	"retry": "Erneut versuchen",

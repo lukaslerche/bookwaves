@@ -45,6 +45,7 @@ export interface TaggingConfig {
 	whitelist?: TaggingWhitelistConfig;
 	formats?: TaggingFormats[];
 	focus?: boolean;
+	label_format_as_location?: boolean;
 }
 
 export interface MiddlewareInstanceConfig {
@@ -218,7 +219,8 @@ const DEFAULT_TAGGING_CONFIG: Required<TaggingConfig> = {
 		values: []
 	},
 	formats: [],
-	focus: false
+	focus: false,
+	label_format_as_location: false
 };
 export const DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS = 60;
 const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
@@ -361,7 +363,11 @@ function parseTaggingConfig(data: LMSConfig): TaggingConfig {
 				)
 			: DEFAULT_TAGGING_CONFIG.formats,
 		focus:
-			typeof data.tagging?.focus === 'boolean' ? data.tagging.focus : DEFAULT_TAGGING_CONFIG.focus
+			typeof data.tagging?.focus === 'boolean' ? data.tagging.focus : DEFAULT_TAGGING_CONFIG.focus,
+		label_format_as_location:
+			typeof data.tagging?.label_format_as_location === 'boolean'
+				? data.tagging.label_format_as_location
+				: DEFAULT_TAGGING_CONFIG.label_format_as_location
 	};
 }
 

@@ -244,6 +244,7 @@ gate:
   show_all_detected_items: true # If false, only secured items are shown/warned
 
 tagging:
+  label_format_as_location: false # Set true to show Location / Standort instead of Format; options are unchanged.
   whitelist:
     values:
       - 'E2806894'

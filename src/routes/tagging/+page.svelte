@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import type { PageData } from './$types';
+	import type { PageServerData } from './$types';
 	import { onMount } from 'svelte';
 	import type { RFIDData, RFIDReader } from '#lib/reader/interface.js';
 	import ReaderSelector from '#lib/components/ReaderSelector.svelte';
@@ -15,7 +15,7 @@
 	import MockReaderOverlay from '#lib/components/MockReaderOverlay.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 
-	let { data }: { data: PageData } = $props();
+	let { data }: { data: PageServerData } = $props();
 
 	let input = $state('');
 	let barcodeInput: HTMLInputElement | undefined = $state();
@@ -303,9 +303,18 @@
 						{/if}
 					</p>
 
-					<div class="form-control mb-4" class:hidden={data.taggingFormats.length < 2}>
+					{#if lastWriteStatus}
+						<div class="alert {lastWriteStatus === 'success' ? 'alert-success' : 'alert-error'}">
+							<CircleX />
+							<span>{statusMessage}</span>
+						</div>
+					{/if}
+
+					<div class={['form-control mb-4', { hidden: data.taggingFormats.length < 2 }]}>
 						<label class="label" for="format-select">
-							<span class="label-text text-lg">Format</span>
+							<span class="label-text text-lg">
+								{data.labelFormatAsLocation ? m.tagging_location_label() : m.tagging_format_label()}
+							</span>
 						</label>
 
 						<select
@@ -364,15 +373,6 @@
 							{m.initialize_tag()}
 						{/if}
 					</button>
-
-					{#if lastWriteStatus}
-						<div
-							class="mt-4 alert {lastWriteStatus === 'success' ? 'alert-success' : 'alert-error'}"
-						>
-							<CircleX />
-							<span>{statusMessage}</span>
-						</div>
-					{/if}
 				</div>
 			</div>
 		{/if}

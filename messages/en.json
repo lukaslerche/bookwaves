@@ -10,6 +10,8 @@
 	"inspector_description": "Inspect and edit tags in a reader's field",
 	"tagging_label": "Tagging",
 	"tagging_description": "Batch write RFID tags from barcodes",
+	"tagging_format_label": "Format",
+	"tagging_location_label": "Location",
 	"admin_label": "Admin",
 	"admin_description": "See and edit RFID settings",
 	"retry": "Retry",
