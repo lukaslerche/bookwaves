@@ -242,6 +242,8 @@ checkout:
 # Security gate display configuration
 gate:
   show_all_detected_items: true # If false, only secured items are shown/warned
+  # Hide covers, put logo/status beside the list on wide screens, and hide the list only with no detections.
+  compact: false
 
 tagging:
   label_format_as_location: false # Set true to show Location / Standort instead of Format; options are unchanged.

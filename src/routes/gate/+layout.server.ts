@@ -1,5 +1,5 @@
 import type { LayoutServerLoad } from './$types';
-import { getConfig } from '#lib/server/config.js';
+import { DEFAULT_GATE_CONFIG, getConfig } from '#lib/server/config.js';
 import { logger } from '#lib/server/logger.js';
 
 export const load: LayoutServerLoad = async ({ url }) => {
@@ -10,11 +10,13 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	// Get config to find middleware details
 	let middlewareUrl: string | undefined;
 	let middlewareType: string | undefined;
-	let showAllDetectedItems = true;
+	let { show_all_detected_items: showAllDetectedItems, compact } = DEFAULT_GATE_CONFIG;
 
 	try {
 		const config = getConfig();
-		showAllDetectedItems = config.gate?.show_all_detected_items ?? true;
+		showAllDetectedItems =
+			config.gate?.show_all_detected_items ?? DEFAULT_GATE_CONFIG.show_all_detected_items;
+		compact = config.gate?.compact ?? DEFAULT_GATE_CONFIG.compact;
 		if (middlewareId) {
 			const middleware = config.middleware_instances.find((m) => m.id === middlewareId);
 			if (middleware) {
@@ -25,7 +27,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 				logger.warn({ middlewareId }, 'No middleware found for gate layout');
 			}
 		}
-		logger.debug({ showAllDetectedItems }, 'Loaded gate layout configuration');
+		logger.debug({ showAllDetectedItems, compact }, 'Loaded gate layout configuration');
 	} catch (error) {
 		logger.error({ err: error }, 'Failed to load config for gate layout');
 	}
@@ -38,7 +40,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 			middlewareType
 		},
 		gateConfig: {
-			showAllDetectedItems
+			showAllDetectedItems,
+			compact
 		}
 	};
 };

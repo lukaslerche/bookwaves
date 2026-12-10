@@ -16,6 +16,7 @@
 		showBadges = true,
 		showLoanStatus = false,
 		showBin = true,
+		showCover = true,
 		showSecurity = true,
 		showLibraryLocation = true,
 		showPublicationLine = true,
@@ -28,6 +29,7 @@
 		showBadges?: boolean;
 		showLoanStatus?: boolean;
 		showBin?: boolean;
+		showCover?: boolean;
 		showSecurity?: boolean;
 		showLibraryLocation?: boolean;
 		showPublicationLine?: boolean;
@@ -129,7 +131,9 @@
 	<div class="card-body p-4">
 		{#if loading}
 			<div class="flex items-start gap-3">
-				<div class="h-45 w-32 shrink-0 skeleton rounded-box"></div>
+				{#if showCover}
+					<div class="h-45 w-32 shrink-0 skeleton rounded-box"></div>
+				{/if}
 				<div class="flex min-w-0 flex-1 flex-col gap-3">
 					<div class="h-5 w-3/4 skeleton"></div>
 					<div class="h-4 w-1/2 skeleton"></div>
@@ -149,15 +153,17 @@
 		{:else if mediaItem}
 			<!-- Media Item Information -->
 			<div class="flex items-stretch gap-3">
-				<div class="h-[180px] w-[120px] shrink-0">
-					{#if mediaItem.cover}
-						<img
-							alt={mediaItem.title}
-							class="h-full w-full rounded-box object-cover"
-							src={mediaItem.cover}
-						/>
-					{/if}
-				</div>
+				{#if showCover}
+					<div class="h-[180px] w-[120px] shrink-0">
+						{#if mediaItem.cover}
+							<img
+								alt={mediaItem.title}
+								class="h-full w-full rounded-box object-cover"
+								src={mediaItem.cover}
+							/>
+						{/if}
+					</div>
+				{/if}
 				<div class="min-w-0 flex-1">
 					<h3 class="card-title truncate text-2xl font-semibold">
 						{getDisplayTitle(mediaItem)}
@@ -268,8 +274,10 @@
 		{/if}
 
 		{#if !loading && !mediaItem}
-			<div class="mt-3 flex min-h-40 items-start gap-3">
-				<div class="h-45 w-32 shrink-0 skeleton rounded-box"></div>
+			<div class="mt-3 flex items-start gap-3 {showCover ? 'min-h-40' : ''}">
+				{#if showCover}
+					<div class="h-45 w-32 shrink-0 skeleton rounded-box"></div>
+				{/if}
 				<div class="flex min-w-0 flex-1 flex-col gap-2 text-xs">
 					<div class="text-sm font-semibold">{m.media_information_unavailable()}</div>
 					<div class="italic opacity-60">

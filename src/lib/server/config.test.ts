@@ -83,6 +83,15 @@ middleware_instances:
 		expect(config.middlewareConfigProblems).toEqual([]);
 	});
 
+	it.each([
+		{ label: 'omitted', gate: '', enabled: false },
+		{ label: 'false', gate: 'gate: { compact: false }', enabled: false },
+		{ label: 'true', gate: 'gate: { compact: true }', enabled: true },
+		{ label: 'a quoted true', gate: 'gate: { compact: "true" }', enabled: false }
+	])('sets compact Gate to $enabled when the setting is $label', ({ gate, enabled }) => {
+		expect(parseConfigSource(`${MINIMAL}${gate}`).gate?.compact).toBe(enabled);
+	});
+
 	it('defaults the checkout idle timeout to 60 seconds', () => {
 		expect(parseConfigSource(MINIMAL).checkout?.idle_timeout_seconds).toBe(60);
 	});

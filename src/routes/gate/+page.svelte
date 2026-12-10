@@ -15,7 +15,14 @@
 	let { data }: PageProps = $props();
 
 	let detectedItems: Array<RFIDData> = $state([]);
-	let showAllDetectedItems = $derived(data.gateConfig?.showAllDetectedItems ?? true);
+	const compact = $derived(data.gateConfig.compact);
+	const hasDetections = $derived(detectedItems.length > 0);
+	const hasSecuredItems = $derived(detectedItems.some((item) => item.secured));
+	const hasUnknownSecurity = $derived(
+		detectedItems.some((item) => typeof item.secured !== 'boolean')
+	);
+	const statusSize = $derived(compact ? 'px-4 py-3 text-xl wrap-anywhere' : 'px-10 py-5 text-3xl');
+	let showAllDetectedItems = $derived(data.gateConfig.showAllDetectedItems);
 	let visibleItems = $derived(
 		showAllDetectedItems ? detectedItems : detectedItems.filter((item) => item.secured)
 	);
@@ -108,6 +115,20 @@
 	});
 </script>
 
+{#snippet returnToDeskAlert()}
+	{#if hasSecuredItems}
+		<div
+			class={['alert border-4 border-white alert-error text-white shadow-2xl', !compact && 'mt-8']}
+		>
+			<AlertTriangle class="h-16 w-16 shrink-0" />
+			<div>
+				<p class="text-4xl font-bold">{m.please_return_to_desk()}</p>
+				<p class="mt-2 text-2xl">{m.please_return_to_desk_text()}</p>
+			</div>
+		</div>
+	{/if}
+{/snippet}
+
 <!-- Warning sound audio element -->
 <audio bind:this={audioElement}>
 	<source src="/warning.mp3" type="audio/mpeg" />
@@ -115,9 +136,16 @@
 </audio>
 
 <div class="app-page-bg-gate min-h-screen p-8">
-	<div class="mx-auto max-w-7xl">
+	<div
+		class={[
+			'mx-auto max-w-7xl',
+			compact &&
+				hasDetections &&
+				'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-x-8'
+		]}
+	>
 		{#if readerWarning}
-			<div class="mb-6 alert alert-warning shadow-lg">
+			<div class="mb-6 alert alert-warning shadow-lg lg:col-span-2">
 				<div>
 					<strong>
 						{readerConfigProblem === 'unknown_middleware_type'
@@ -140,75 +168,86 @@
 				</a>
 			</div>
 		{/if}
-		<PageHeader title={m.gate_label()} showLogo />
+		<div class={compact ? 'min-w-0 wrap-anywhere' : 'contents'}>
+			<PageHeader title={m.gate_label()} showLogo variant={compact ? 'compact' : 'default'} />
 
-		<div class="mb-8 flex items-center justify-center">
-			{#if detectedItems.some((item) => item.secured)}
-				<div
-					class="flex animate-pulse items-center gap-3 rounded-box border-4 border-white bg-error px-10 py-5 text-3xl font-bold text-white shadow-2xl"
-				>
-					<ShieldAlert class="h-12 w-12" />
-					<span>{m.secured_item_detected()}</span>
-				</div>
-			{:else if detectedItems.length > 0}
-				<div
-					class="flex items-center gap-3 rounded-box border-4 border-white bg-success px-10 py-5 text-3xl font-bold text-white shadow-2xl"
-				>
-					<CheckCircle class="h-10 w-10" />
-					<span>{m.all_clear()}</span>
-				</div>
-			{:else}
-				<div
-					class="flex items-center gap-3 rounded-box border-4 border-white/50 bg-base-300 px-10 py-5 text-3xl font-bold opacity-80 shadow-2xl"
-				>
-					<Eye class="h-10 w-10" />
-					<span>{m.monitoring()}</span>
-				</div>
-			{/if}
-		</div>
-
-		<div class="card bg-base-100 shadow-2xl">
-			<div class="card-body p-0">
-				<ul class="">
-					<li class="menu-title px-8 py-6 text-xl opacity-70">
-						<span class="text-2xl">{listTitle}</span>
-					</li>
-					{#each visibleItems as item (item.id)}
-						<li
-							class="border-t border-base-200"
-							in:fly={{ y: -10, duration: 160 }}
-							out:fade={{ duration: 120 }}
-							animate:flip={{ duration: 200 }}
-						>
-							<div class="p-6 hover:bg-base-200 {item.secured ? 'bg-error/10' : ''}">
-								<RFIDItem {item} highlight={item.secured} showBadges={false} showBin={false} />
-							</div>
-						</li>
-					{:else}
-						<li class="px-8 py-16 text-center">
-							<div class="flex flex-col items-center gap-6 opacity-60">
-								<Lock class="h-24 w-24 text-base-content/30" />
-								<p class="text-3xl font-semibold">{emptyMessage}</p>
-								<p class="text-xl">
-									{showAllDetectedItems
-										? m.gate_is_clear()
-										: m.no_secured_items_require_attention()}
-								</p>
-							</div>
-						</li>
-					{/each}
-				</ul>
+			<div class="mb-8 flex items-center justify-center">
+				{#if hasSecuredItems}
+					<div
+						class="flex animate-pulse items-center gap-3 rounded-box border-4 border-white bg-error font-bold text-white shadow-2xl {statusSize}"
+					>
+						<ShieldAlert class="h-12 w-12" />
+						<span>{m.secured_item_detected()}</span>
+					</div>
+				{:else if hasDetections && !hasUnknownSecurity}
+					<div
+						class="flex items-center gap-3 rounded-box border-4 border-white bg-success font-bold text-white shadow-2xl {statusSize}"
+					>
+						<CheckCircle class="h-10 w-10" />
+						<span>{m.all_clear()}</span>
+					</div>
+				{:else}
+					<div
+						class="flex items-center gap-3 rounded-box border-4 border-white/50 bg-base-300 font-bold opacity-80 shadow-2xl {statusSize}"
+					>
+						<Eye class="h-10 w-10" />
+						<span>{hasUnknownSecurity ? m.security_bit_state_unknown() : m.monitoring()}</span>
+					</div>
+				{/if}
 			</div>
 		</div>
 
-		{#if detectedItems.some((item) => item.secured)}
-			<div class="mt-8 alert border-4 border-white alert-error text-white shadow-2xl">
-				<AlertTriangle class="h-16 w-16 shrink-0" />
-				<div>
-					<p class="text-4xl font-bold">{m.please_return_to_desk()}</p>
-					<p class="mt-2 text-2xl">{m.please_return_to_desk_text()}</p>
+		{#if !compact || hasDetections}
+			<div class={compact ? 'flex min-w-0 flex-col gap-4' : 'contents'}>
+				{#if compact}
+					{@render returnToDeskAlert()}
+				{/if}
+				<div class="card bg-base-100 shadow-2xl">
+					<div class="card-body p-0">
+						<ul class="">
+							<li class="menu-title px-8 py-6 text-xl opacity-70">
+								<span class="text-2xl">{listTitle}</span>
+							</li>
+							{#each visibleItems as item (item.id)}
+								<li
+									class="border-t border-base-200"
+									in:fly={{ y: -10, duration: 160 }}
+									out:fade={{ duration: 120 }}
+									animate:flip={{ duration: 200 }}
+								>
+									<div class="p-6 hover:bg-base-200 {item.secured ? 'bg-error/10' : ''}">
+										<RFIDItem
+											{item}
+											highlight={item.secured}
+											showBadges={false}
+											showBin={false}
+											showCover={!compact}
+										/>
+									</div>
+								</li>
+							{:else}
+								<li class="px-8 py-16 text-center">
+									<div class="flex flex-col items-center gap-6 opacity-60">
+										<Lock class="h-24 w-24 text-base-content/30" />
+										<p class="text-3xl font-semibold">{emptyMessage}</p>
+										<p class="text-xl">
+											{showAllDetectedItems
+												? m.gate_is_clear()
+												: hasUnknownSecurity
+													? m.security_bit_state_unknown()
+													: m.no_secured_items_require_attention()}
+										</p>
+									</div>
+								</li>
+							{/each}
+						</ul>
+					</div>
 				</div>
 			</div>
+		{/if}
+
+		{#if !compact}
+			{@render returnToDeskAlert()}
 		{/if}
 	</div>
 </div>
