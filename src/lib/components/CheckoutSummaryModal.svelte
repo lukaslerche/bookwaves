@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ReturnCart from './ReturnCart.svelte';
+	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
 	import type { CheckoutSession, SessionItem } from '#lib/stores/checkout-session.js';
 	import { getSuccessfulItems } from '#lib/stores/checkout-session.js';
 	import type { LmsReturnDirective } from '#lib/lms/lms.js';
@@ -44,6 +45,7 @@
 	function handleConfirm() {
 		if (didConfirm) return;
 		didConfirm = true;
+		idleCountdown.stop();
 		onConfirm();
 	}
 
@@ -66,22 +68,7 @@
 		<div
 			class="modal-action mt-0 mb-6 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
 		>
-			<!--<div class="w-full rounded-xl bg-base-200/70 px-3 py-2 sm:max-w-56">
-				<div
-					class="mb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase"
-				>
-					<span>Timeout</span>
-					<span>{countdownSeconds}s</span>
-				</div>
-				<progress class="progress w-full progress-primary" value={countdownProgress} max="100"
-				></progress>
-			</div>-->
-			<div
-				class="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide uppercase"
-			>
-				<span>Timeout</span>
-				<span>{countdownSeconds}s</span>
-			</div>
+			<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={idleCountdown.reset} />
 			<button class="btn btn-block btn-accent sm:w-auto" onclick={handleConfirm}>
 				{successfulItems.length > 0 ? m.finish_and_logout() : m.close()}
 			</button>

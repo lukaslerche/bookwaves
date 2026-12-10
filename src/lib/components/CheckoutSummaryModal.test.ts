@@ -1,5 +1,6 @@
 import { render } from 'svelte/server';
 import { expect, it } from 'vitest';
+import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import type { SessionItem } from '#lib/stores/checkout-session.js';
 import CheckoutSummaryModal from './CheckoutSummaryModal.svelte';
 
@@ -42,6 +43,32 @@ it('shows the configured summary timeout', async () => {
 	});
 
 	expect(body).toContain('90s');
+	expect(body).not.toContain('Stay here');
+});
+
+it.each([
+	{ locale: 'en', seconds: 20, label: 'Stay here' },
+	{ locale: 'de', seconds: 8, label: 'Hier bleiben' }
+])('offers a $label button immediately with a $seconds-second timeout', async (testCase) => {
+	const { locale, seconds, label } = testCase;
+	const request = new Request('http://localhost/checkout/return', {
+		headers: { cookie: `PARAGLIDE_LOCALE=${locale}` }
+	});
+	const response = await paraglideMiddleware(request, async () => {
+		const { body } = await render(CheckoutSummaryModal, {
+			props: {
+				idleTimeoutSeconds: seconds,
+				onConfirm: () => {},
+				session: { type: 'return', startedAt: 0, items: [] }
+			}
+		});
+		return new Response(body);
+	});
+	const html = await response.text();
+	const button = html.match(new RegExp(`<button([^>]*)>\\s*${label}\\s*</button>`));
+	expect(button?.[1]).toContain('type="button"');
+	expect(button?.[1]).not.toMatch(/disabled|tabindex="-1"/);
+	expect(html).toContain(`${seconds}s`);
 });
 
 it('shows the full cart directive only for successful returns, even with an RFID warning', async () => {

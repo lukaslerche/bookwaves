@@ -10,6 +10,7 @@
 	import { goto, refreshAll } from '$app/navigation';
 	import { m } from '#lib/paraglide/messages.js';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
+	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 
 	let { data }: PageProps = $props();
 	const idleTimeoutSeconds = untrack(() => data.checkoutConfig.idleTimeoutSeconds);
@@ -17,7 +18,7 @@
 	const needsLogin = $derived(data.requiresAuth || !data.account);
 	const loginMode = $derived(data.loginMode ?? 'username_password');
 	let showLoginModal = $derived(needsLogin);
-	let countdownSeconds = $state(idleTimeoutSeconds);
+	let countdownSeconds = $state<number | undefined>(undefined);
 
 	// Get current query string to preserve reader config
 	let queryString = $derived(page.url.search);
@@ -36,13 +37,14 @@
 		idleCountdown.start();
 	}
 
-	function resetIdleCountdown() {
+	function resetIdleCountdown(event?: Event) {
 		if (showLoginModal) return;
-		idleCountdown.reset();
+		idleCountdown.reset(event);
 	}
 
 	function stopIdleCountdown() {
 		idleCountdown.stop();
+		countdownSeconds = undefined;
 	}
 
 	onMount(async () => {
@@ -158,6 +160,7 @@
 		scannerFocusAssist={data.scannerFocusAssist}
 		topAlignedModal={data.topAlignedModal}
 		suppressIdentifierKeyboard={data.suppressIdentifierKeyboard}
+		idleTimeoutSeconds={data.loginIdleTimeoutSeconds}
 	/>
 {:else}
 	<div class="app-page-bg-checkout min-h-screen p-8">
@@ -177,24 +180,7 @@
 					</div>
 				</div>
 				<div class="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
-					<!--<div
-						class="w-full rounded-xl bg-base-100/80 px-3 py-2 text-base-content shadow-lg sm:w-52"
-					>
-						<div
-							class="mb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase"
-						>
-							<span>Timeout</span>
-							<span>{countdownSeconds}s</span>
-						</div>
-						<progress class="progress w-full progress-warning" value={countdownProgress} max="100"
-						></progress>
-					</div>-->
-					<div
-						class="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide uppercase"
-					>
-						<span>Timeout</span>
-						<span>{countdownSeconds}s</span>
-					</div>
+					<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={resetIdleCountdown} />
 					<button onclick={handleLogoutAndBack} class="btn shadow-xl btn-accent btn-lg">
 						← {m.logout()}
 					</button>

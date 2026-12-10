@@ -109,6 +109,25 @@ login:
 		expect(config.login?.suppress_identifier_keyboard).toBe(enabled);
 	});
 
+	it('enables a separate login timeout only when configured', () => {
+		expect(parseConfigSource(MINIMAL).login?.idle_timeout_seconds).toBeUndefined();
+		const config = parseConfigSource(`${MINIMAL}
+login:
+  idle_timeout_seconds: 12
+`);
+		expect(config.login?.idle_timeout_seconds).toBe(12);
+		expect(config.checkout?.idle_timeout_seconds).toBe(60);
+	});
+
+	it.each(['0', '-1', '1.5', '"60"', 'null'])('rejects invalid login timeout %s', (value) => {
+		expect(() =>
+			parseConfigSource(`${MINIMAL}
+login:
+  idle_timeout_seconds: ${value}
+`)
+		).toThrow('login.idle_timeout_seconds must be a positive integer');
+	});
+
 	it('shows shelfmarks by default when hide_shelfmark_on is omitted', () => {
 		expect(parseConfigSource(MINIMAL).hide_shelfmark_on).toEqual([]);
 	});

@@ -28,6 +28,9 @@ login:
   # In username_password_or_pin only, request no on-screen keyboard for the identifier field.
   # The browser may ignore this hint. Enable only if a physical keyboard or scanner is available.
   # suppress_identifier_keyboard: false
+  # Optional login inactivity timeout (whole seconds, off when omitted).
+  # Warns in the last 20 seconds and returns to Checkout if no one responds.
+  # idle_timeout_seconds: 60
   # If the login help image must be localized, use the second configuration.
   # If the image is linguistically neutral, the first configuration is enough.
   # login_help_image: '/branding/login-help.png' # optional; supports /absolute/path or https:// URL

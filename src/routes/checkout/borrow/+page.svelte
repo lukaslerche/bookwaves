@@ -31,6 +31,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { m } from '#lib/paraglide/messages.js';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
+	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 	import placeBooksDefaultImage from '#lib/assets/place_book.png';
 
 	let { data }: PageProps = $props();
@@ -40,7 +41,7 @@
 	const loginMode = $derived(data.loginMode ?? 'username_password');
 	let showLoginModal = $derived(needsLogin);
 	let showSummaryModal = $state(false);
-	let countdownSeconds = $state(idleTimeoutSeconds);
+	let countdownSeconds = $state<number | undefined>(undefined);
 	let currentSession: CheckoutSession | null = $state(null);
 	let readerUnsubscribe: (() => void) | null = null;
 	let readerInstance: RFIDReader | null = null;
@@ -104,13 +105,14 @@
 		idleCountdown.start();
 	}
 
-	function resetIdleCountdown() {
+	function resetIdleCountdown(event?: Event) {
 		if (showLoginModal || showSummaryModal) return;
-		idleCountdown.reset();
+		idleCountdown.reset(event);
 	}
 
 	function stopIdleCountdown() {
 		idleCountdown.stop();
+		countdownSeconds = undefined;
 	}
 
 	function dedupeSessionItems(items: SessionItem[]): SessionItem[] {
@@ -517,6 +519,7 @@
 		scannerFocusAssist={data.scannerFocusAssist}
 		topAlignedModal={data.topAlignedModal}
 		suppressIdentifierKeyboard={data.suppressIdentifierKeyboard}
+		idleTimeoutSeconds={data.loginIdleTimeoutSeconds}
 	/>
 {:else}
 	<div class="app-page-bg-checkout min-h-screen p-8">
@@ -557,24 +560,7 @@
 					</div>
 				</div>
 				<div class="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
-					<!--<div
-						class="w-full rounded-xl bg-base-100/80 px-3 py-2 text-base-content shadow-lg sm:w-52"
-					>
-						<div
-							class="mb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase"
-						>
-							<span>Timeout</span>
-							<span>{countdownSeconds}s</span>
-						</div>
-						<progress class="progress w-full progress-primary" value={countdownProgress} max="100"
-						></progress>
-					</div>-->
-					<div
-						class="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide uppercase"
-					>
-						<span>Timeout</span>
-						<span>{countdownSeconds}s</span>
-					</div>
+					<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={resetIdleCountdown} />
 					<button class="btn shadow-xl btn-accent btn-lg" onclick={handleDoneClick}>
 						<Check />{m.i_am_done()}
 					</button>

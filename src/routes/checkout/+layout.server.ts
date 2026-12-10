@@ -26,6 +26,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	let idleTimeoutSeconds: number | undefined;
 	let hideShelfmarkOn: LMSConfig['hide_shelfmark_on'] = [];
 	let suppressIdentifierKeyboard = false;
+	let loginIdleTimeoutSeconds: number | undefined;
 
 	try {
 		const config = getConfig();
@@ -34,6 +35,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		idleTimeoutSeconds = config.checkout?.idle_timeout_seconds;
 		hideShelfmarkOn = config.hide_shelfmark_on;
 		suppressIdentifierKeyboard = config.login?.suppress_identifier_keyboard ?? false;
+		loginIdleTimeoutSeconds = config.login?.idle_timeout_seconds;
 
 		if (middlewareId) {
 			const middleware = config.middleware_instances.find((m) => m.id === middlewareId);
@@ -73,6 +75,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 			hideShelfmarkOn
 		},
 		suppressIdentifierKeyboard,
+		loginIdleTimeoutSeconds,
 		checkoutProfileId: checkoutProfileId || null,
 		checkoutProfile,
 		lmsType: lmsType ?? null

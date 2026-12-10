@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { onDestroy, onMount, tick } from 'svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
+	import { createLoginInactivity } from '#lib/client/login-inactivity.js';
 	import { loginUser } from '#lib/lms/lms.remote.js';
 	import { validateLoginScanRemote } from '#lib/auth/validate.remote.js';
 	import { setAuthUser } from '#lib/stores/auth.js';
@@ -25,6 +27,7 @@
 		scannerFocusAssist?: boolean;
 		topAlignedModal?: boolean;
 		suppressIdentifierKeyboard?: boolean;
+		idleTimeoutSeconds?: number;
 	}
 
 	let {
@@ -34,8 +37,16 @@
 		loginHelpImage,
 		scannerFocusAssist = false,
 		topAlignedModal = false,
-		suppressIdentifierKeyboard = false
+		suppressIdentifierKeyboard = false,
+		idleTimeoutSeconds
 	}: Props = $props();
+	let countdownSeconds = $state<number | undefined>(undefined);
+	const loginInactivity = createLoginInactivity({
+		seconds: untrack(() => idleTimeoutSeconds),
+		onTick: (seconds) => (countdownSeconds = seconds),
+		onExpired: handleCancel
+	});
+	let closed = false;
 
 	const helpImage = $derived.by(() => {
 		if (!loginHelpImage) return undefined;
@@ -70,13 +81,16 @@
 	let lastScannedCode = $state('');
 	let lastScannedAt = $state(0);
 	let scannerInstance: import('html5-qrcode').Html5Qrcode | null = null;
+	let scannerStartup: Promise<void> | undefined;
+	let scannerShutdown: Promise<void> | undefined;
 	const SCAN_DUPLICATE_COOLDOWN_MS = 2500;
 	const LOGIN_SECRET_SCAN_MAX_CHAR_INTERVAL_MS = 30;
 	const LOGIN_SECRET_SCAN_MIN_LENGTH = 4;
 	const FOCUS_RECOVERY_DELAY_MS = 100;
 	const usernameInputId = 'username';
 	const loginSecretInputId = 'login-secret';
-	const scannerElementId = 'login-qr-reader';
+	const scannerId = $props.id();
+	const scannerElementId = `login-qr-reader-${scannerId}`;
 	let usernameInput: HTMLInputElement | undefined;
 	let loginSecretInput: HTMLInputElement | undefined;
 	let lastLoginSecretCharacterAt = 0;
@@ -124,10 +138,18 @@
 				: key;
 		lastLoginSecretCharacterAt = now;
 	}
-	const handleCancel = () => {
-		void stopScanner();
+	function closeLogin() {
+		if (closed) return;
+		closed = true;
+		loginInactivity.close();
+		if (scannerStartup || scannerInstance) void stopScanner();
+	}
+
+	function handleCancel() {
+		if (closed || isLoading) return;
+		closeLogin();
 		onCancel?.();
-	};
+	}
 
 	function handleLoginSecretKeydown(e: KeyboardEvent) {
 		if (!scannerFocusAssist) return;
@@ -150,30 +172,39 @@
 	}
 
 	onMount(() => {
+		loginInactivity.recordActivity();
 		if (!scannerOnlyMode || scannerFocusAssist) {
 			focusUsernameInput();
 		}
 
-		if (scannerOnlyMode) {
-			void startScanner();
-			return;
-		}
+		if (scannerOnlyMode) startScanner();
 	});
 
-	onDestroy(() => {
-		void stopScanner();
-	});
+	onDestroy(closeLogin);
 
-	async function startScanner() {
-		if (scannerStatus === 'starting' || scannerStatus === 'scanning') return;
+	function handleScannerButton() {
+		loginInactivity.recordActivity();
+		if (scannerOpen && !scannerOnlyMode) void stopScanner();
+		else startScanner();
+	}
 
+	function startScanner() {
+		if (closed || scannerStartup || scannerShutdown || scannerStatus === 'scanning') return;
+		scannerStartup = openScanner().finally(() => {
+			scannerStartup = undefined;
+		});
+	}
+
+	async function openScanner() {
 		scannerError = '';
 		scannerStatus = 'starting';
 		scannerOpen = true;
 
 		try {
 			await tick();
+			if (closed) return;
 			const { Html5Qrcode } = await import('html5-qrcode');
+			if (closed) return;
 			scannerInstance = scannerInstance ?? new Html5Qrcode(scannerElementId);
 
 			await scannerInstance.start(
@@ -185,6 +216,7 @@
 
 			scannerStatus = 'scanning';
 		} catch (error) {
+			if (closed) return;
 			scannerStatus = 'error';
 			scannerOpen = scannerOnlyMode;
 			scannerError = 'Unable to start the camera scanner.';
@@ -192,19 +224,19 @@
 		}
 	}
 
-	async function stopScanner() {
+	function stopScanner() {
+		scannerShutdown ??= closeScanner().finally(() => {
+			scannerShutdown = undefined;
+		});
+		return scannerShutdown;
+	}
+
+	async function closeScanner() {
 		try {
-			if (!scannerInstance) {
-				scannerOpen = false;
-				scannerStatus = 'idle';
-				return;
-			}
-
-			if (scannerStatus === 'scanning' || scannerStatus === 'starting') {
-				await scannerInstance.stop();
-			}
-
-			await scannerInstance.clear();
+			// The scanner cannot stop until a pending camera start has settled.
+			await scannerStartup;
+			if (scannerStatus === 'scanning') await scannerInstance?.stop();
+			scannerInstance?.clear();
 		} catch (error) {
 			clientLogger.error('Scanner stop error:', error);
 		} finally {
@@ -216,7 +248,7 @@
 	async function handleScanSuccess(decodedText: string) {
 		const normalized = decodedText.trim();
 		if (!normalized) return;
-		if (isLoading || isHandlingScan) return;
+		if (closed || isLoading || isHandlingScan || scannerShutdown) return;
 
 		const now = Date.now();
 		if (normalized === lastScannedCode && now - lastScannedAt < SCAN_DUPLICATE_COOLDOWN_MS) {
@@ -228,50 +260,56 @@
 		lastScannedAt = now;
 
 		try {
-			const validatedUsername = await validateLoginScanRemote(normalized);
-			if (!validatedUsername) {
-				errorMessage = 'Scanned code could not be validated.';
-				if (scannerOnlyMode) {
-					void startScanner();
+			await loginInactivity.duringAuthentication(async () => {
+				const validatedUsername = await validateLoginScanRemote(normalized);
+				if (closed) return;
+				if (!validatedUsername) {
+					errorMessage = 'Scanned code could not be validated.';
+					if (scannerOnlyMode) startScanner();
+					return;
 				}
-				return;
-			}
 
-			username = validatedUsername;
-			await stopScanner();
+				username = validatedUsername;
+				await stopScanner();
 
-			if (requiresLoginSecret) {
-				await tick();
-				loginSecretInput?.focus();
-				return;
-			}
+				if (requiresLoginSecret) {
+					await tick();
+					loginSecretInput?.focus();
+					return;
+				}
 
-			await handleSubmit();
+				await handleSubmit();
+			});
+		} catch {
+			if (!closed) errorMessage = 'Scanned code could not be validated.';
 		} finally {
 			isHandlingScan = false;
 		}
 	}
 
+	function recoverFromFailedLogin(username: string) {
+		lastScannedCode = username;
+		lastScannedAt = Date.now();
+		if (scannerOnlyMode) startScanner();
+	}
+
 	async function handleSubmit(event?: Event) {
 		event?.preventDefault();
-		if (isLoading) return;
+		if (closed || isLoading) return;
+		loginInactivity.recordActivity();
 
 		const normalizedUsername = username.trim();
 		const shouldAutoRestartScanner = scannerOnlyMode;
 
 		if (!normalizedUsername) {
 			errorMessage = m.please_enter_a_username();
-			if (shouldAutoRestartScanner) {
-				void startScanner();
-			}
+			if (shouldAutoRestartScanner) startScanner();
 			return;
 		}
 
 		if (requiresLoginSecret && !loginSecret) {
 			errorMessage = missingLoginSecretMessage;
-			if (shouldAutoRestartScanner) {
-				void startScanner();
-			}
+			if (shouldAutoRestartScanner) startScanner();
 			return;
 		}
 
@@ -279,33 +317,29 @@
 		errorMessage = '';
 
 		try {
-			if (scannerOpen) {
-				await stopScanner();
-			}
-			const payload = requiresLoginSecret
-				? { user: normalizedUsername, loginSecret }
-				: { user: normalizedUsername };
-			const success = await loginUser(payload);
+			await loginInactivity.duringAuthentication(async () => {
+				if (scannerOpen) await stopScanner();
+				if (closed) return;
+				const payload = requiresLoginSecret
+					? { user: normalizedUsername, loginSecret }
+					: { user: normalizedUsername };
+				const success = await loginUser(payload);
+				if (closed) return;
 
-			if (success) {
-				setAuthUser(normalizedUsername);
-				onSuccess();
-			} else {
-				errorMessage = m.login_failed_please_try_again();
-				lastScannedCode = normalizedUsername;
-				lastScannedAt = Date.now();
-				if (shouldAutoRestartScanner) {
-					void startScanner();
+				if (success) {
+					closeLogin();
+					setAuthUser(normalizedUsername);
+					onSuccess();
+				} else {
+					errorMessage = m.login_failed_please_try_again();
+					recoverFromFailedLogin(normalizedUsername);
 				}
-			}
+			});
 		} catch (error) {
+			if (closed) return;
 			errorMessage = m.an_error_occurred_please_try_again();
 			clientLogger.error('Login error:', error);
-			lastScannedCode = normalizedUsername;
-			lastScannedAt = Date.now();
-			if (shouldAutoRestartScanner) {
-				void startScanner();
-			}
+			recoverFromFailedLogin(normalizedUsername);
 		} finally {
 			isLoading = false;
 		}
@@ -349,7 +383,11 @@
 					</div>
 				{/if}
 
-				<form class="mt-6 space-y-5" onsubmit={handleSubmit}>
+				<form
+					class="mt-6 space-y-5"
+					oninput={loginInactivity.recordActivity}
+					onsubmit={handleSubmit}
+				>
 					<div class="form-control gap-2">
 						<label class="label" for="username">
 							<span class="label-text text-sm font-semibold">{m.username()} / Barcode</span>
@@ -363,6 +401,7 @@
 							autocomplete="username"
 							class="input-bordered input w-full input-lg"
 							bind:value={username}
+							onpointerdown={loginInactivity.recordActivity}
 							{@attach captureUsernameInput}
 							readonly={scannerOnlyMode}
 							disabled={isLoading}
@@ -373,7 +412,7 @@
 									type="button"
 									class="btn btn-outline btn-sm"
 									disabled={isLoading || scannerStatus === 'starting'}
-									onclick={() => (scannerOpen ? stopScanner() : startScanner())}
+									onclick={handleScannerButton}
 								>
 									{scannerOpen ? m.stop_camera() : m.start_with_camera()}
 								</button>
@@ -394,7 +433,7 @@
 											type="button"
 											class="btn mt-3 btn-outline btn-xs"
 											disabled={isLoading || scannerStatus === 'starting'}
-											onclick={startScanner}
+											onclick={handleScannerButton}
 										>
 											{m.start_with_camera()}
 										</button>
@@ -415,6 +454,7 @@
 								autocomplete="current-password"
 								class="input-bordered input w-full input-lg"
 								bind:value={loginSecret}
+								onpointerdown={loginInactivity.recordActivity}
 								{@attach captureLoginSecretInput}
 								disabled={isLoading}
 								onkeydown={handleLoginSecretKeydown}
@@ -422,6 +462,11 @@
 						</div>
 					{/if}
 
+					<IdleCountdownWarning
+						remainingSeconds={isLoading || isHandlingScan ? undefined : countdownSeconds}
+						onStay={loginInactivity.recordActivity}
+						warningOnly
+					/>
 					<div class="modal-action mt-8 flex items-center justify-end gap-3">
 						<button
 							type="button"

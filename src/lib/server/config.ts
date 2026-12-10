@@ -74,6 +74,7 @@ export interface LoginConfig {
 	scanner_focus_assist?: boolean;
 	top_aligned_modal?: boolean;
 	suppress_identifier_keyboard?: boolean;
+	idle_timeout_seconds?: number;
 	validation?: LoginValidationConfig;
 }
 
@@ -815,6 +816,13 @@ function normalizeConfigData(data: LMSConfig, requireTaggingFormats: boolean): L
 	validateConfigData(data, requireTaggingFormats);
 
 	const parsedLoginMode = data.login?.mode ?? DEFAULT_LOGIN_MODE;
+	const loginIdleTimeout = data.login?.idle_timeout_seconds;
+	if (
+		loginIdleTimeout !== undefined &&
+		(!Number.isSafeInteger(loginIdleTimeout) || loginIdleTimeout < 1)
+	) {
+		throw new Error('Invalid configuration: login.idle_timeout_seconds must be a positive integer');
+	}
 
 	data.log_level = parseLogLevel(data.log_level, 'info');
 	data.lms = parseLmsConfig(data);
@@ -830,6 +838,7 @@ function normalizeConfigData(data: LMSConfig, requireTaggingFormats: boolean): L
 				? data.login.top_aligned_modal
 				: DEFAULT_TOP_ALIGNED_MODAL,
 		suppress_identifier_keyboard: data.login?.suppress_identifier_keyboard === true,
+		idle_timeout_seconds: loginIdleTimeout,
 		validation: parseLoginValidationConfig(data.login)
 	};
 	data.hide_shelfmark_on = Array.isArray(data.hide_shelfmark_on)
@@ -936,6 +945,7 @@ login:
   #   en: '/branding/login-help-en.png'
   # scanner_focus_assist: false # optional; for scanner-driven kiosks. Expects fast input of at least 4 characters ending with Tab or Enter.
   # top_aligned_modal: false # optional; moves the login modal near the top with 3rem spacing for on-screen keyboards.
+  # idle_timeout_seconds: 60 # optional; unset disables login inactivity expiry
   # validation:
   #   implementation: campus_id # empty/missing means scanner values are used directly for login
   #   campus_id:

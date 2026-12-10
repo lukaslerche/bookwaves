@@ -13,13 +13,14 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { goto } from '$app/navigation';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
+	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 	import placeBooksDefaultImage from '#lib/assets/place_book.png';
 
 	let { data }: PageProps = $props();
 	const idleTimeoutSeconds = untrack(() => data.checkoutConfig.idleTimeoutSeconds);
 	let detectedItems: Array<RFIDData> = $state([]);
 	let readerUnsubscribe: (() => void) | null = null;
-	let countdownSeconds = $state(idleTimeoutSeconds);
+	let countdownSeconds = $state<number | undefined>(undefined);
 	const missingReaderParams = $derived(
 		!data.readerConfig.middlewareId || !data.readerConfig.readerId
 	);
@@ -61,12 +62,13 @@
 		idleCountdown.start();
 	}
 
-	function resetIdleCountdown() {
-		idleCountdown.reset();
+	function resetIdleCountdown(event?: Event) {
+		idleCountdown.reset(event);
 	}
 
 	function stopIdleCountdown() {
 		idleCountdown.stop();
+		countdownSeconds = undefined;
 	}
 
 	onMount(async () => {
@@ -179,22 +181,7 @@
 				</div>
 			</div>
 			<div class="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
-				<!--<div class="w-full rounded-xl bg-base-100/80 px-3 py-2 text-base-content shadow-lg sm:w-52">
-					<div
-						class="mb-1 flex items-center justify-between text-xs font-semibold tracking-wide uppercase"
-					>
-						<span>Timeout</span>
-						<span>{countdownSeconds}s</span>
-					</div>
-					<progress class="progress w-full progress-info" value={countdownProgress} max="100"
-					></progress>
-				</div>-->
-				<div
-					class="flex items-center justify-between gap-2 text-xs font-semibold tracking-wide uppercase"
-				>
-					<span>Timeout</span>
-					<span>{countdownSeconds}s</span>
-				</div>
+				<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={resetIdleCountdown} />
 				<a
 					href={resolve(`/checkout${queryString}` as '/checkout' | `/checkout?${string}`)}
 					class="btn shadow-xl btn-accent btn-lg"
