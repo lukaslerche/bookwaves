@@ -325,7 +325,7 @@
 											</div>
 										</div>
 									{:else}
-										<div class="grid grid-cols-2 gap-2">
+										<div class="grid grid-cols-1 gap-2">
 											{#if item.secured}
 												<button
 													class="btn btn-sm btn-success"
