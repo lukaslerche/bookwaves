@@ -25,6 +25,9 @@ login:
   # top_aligned_modal moves the login modal near the top with 3rem spacing, useful
   # when an on-screen keyboard would otherwise cover the form.
   # top_aligned_modal: false
+  # In username_password_or_pin only, request no on-screen keyboard for the identifier field.
+  # The browser may ignore this hint. Enable only if a physical keyboard or scanner is available.
+  # suppress_identifier_keyboard: false
   # If the login help image must be localized, use the second configuration.
   # If the image is linguistically neutral, the first configuration is enough.
   # login_help_image: '/branding/login-help.png' # optional; supports /absolute/path or https:// URL

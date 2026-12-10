@@ -92,6 +92,23 @@ middleware_instances:
 		expect(parseConfigSource(`${MINIMAL}${gate}`).gate?.compact).toBe(enabled);
 	});
 
+	it('does not suppress the identifier keyboard by default', () => {
+		expect(parseConfigSource(MINIMAL).login?.suppress_identifier_keyboard).toBe(false);
+	});
+
+	it.each([
+		['true', true],
+		['false', false],
+		['"true"', false]
+	])('normalizes suppress_identifier_keyboard: %s to %s', (value, enabled) => {
+		const config = parseConfigSource(`${MINIMAL}
+login:
+  mode: username_password_or_pin
+  suppress_identifier_keyboard: ${value}
+`);
+		expect(config.login?.suppress_identifier_keyboard).toBe(enabled);
+	});
+
 	it('shows shelfmarks by default when hide_shelfmark_on is omitted', () => {
 		expect(parseConfigSource(MINIMAL).hide_shelfmark_on).toEqual([]);
 	});

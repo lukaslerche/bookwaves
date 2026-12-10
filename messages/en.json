@@ -147,6 +147,7 @@
 	"point_the_camera": "Point the camera at a QR code or barcode.",
 	"camera_scanner": "Camera scanner",
 	"password": "Password",
+	"pin_or_password": "PIN or password",
 	"enter_your_password": "Enter your password",
 	"logging_in": "Logging in",
 	"login": "Login",

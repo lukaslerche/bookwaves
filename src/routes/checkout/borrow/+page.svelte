@@ -516,6 +516,7 @@
 		loginHelpImage={data.loginHelpImage}
 		scannerFocusAssist={data.scannerFocusAssist}
 		topAlignedModal={data.topAlignedModal}
+		suppressIdentifierKeyboard={data.suppressIdentifierKeyboard}
 	/>
 {:else}
 	<div class="app-page-bg-checkout min-h-screen p-8">

@@ -73,6 +73,7 @@ export interface LoginConfig {
 	login_help_image?: LoginHelpImageConfig;
 	scanner_focus_assist?: boolean;
 	top_aligned_modal?: boolean;
+	suppress_identifier_keyboard?: boolean;
 	validation?: LoginValidationConfig;
 }
 
@@ -828,6 +829,7 @@ function normalizeConfigData(data: LMSConfig, requireTaggingFormats: boolean): L
 			typeof data.login?.top_aligned_modal === 'boolean'
 				? data.login.top_aligned_modal
 				: DEFAULT_TOP_ALIGNED_MODAL,
+		suppress_identifier_keyboard: data.login?.suppress_identifier_keyboard === true,
 		validation: parseLoginValidationConfig(data.login)
 	};
 	data.hide_shelfmark_on = Array.isArray(data.hide_shelfmark_on)
@@ -1038,7 +1040,8 @@ export function getConfig(): LMSConfig {
 			login: {
 				mode: DEFAULT_LOGIN_MODE,
 				scanner_focus_assist: DEFAULT_SCANNER_FOCUS_ASSIST,
-				top_aligned_modal: DEFAULT_TOP_ALIGNED_MODAL
+				top_aligned_modal: DEFAULT_TOP_ALIGNED_MODAL,
+				suppress_identifier_keyboard: false
 			},
 			gate: DEFAULT_GATE_CONFIG,
 			tagging: DEFAULT_TAGGING_CONFIG,

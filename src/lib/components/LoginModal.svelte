@@ -24,6 +24,7 @@
 		loginHelpImage?: LoginHelpImageConfig;
 		scannerFocusAssist?: boolean;
 		topAlignedModal?: boolean;
+		suppressIdentifierKeyboard?: boolean;
 	}
 
 	let {
@@ -32,7 +33,8 @@
 		loginMode = 'username_password',
 		loginHelpImage,
 		scannerFocusAssist = false,
-		topAlignedModal = false
+		topAlignedModal = false,
+		suppressIdentifierKeyboard = false
 	}: Props = $props();
 
 	const helpImage = $derived.by(() => {
@@ -47,7 +49,7 @@
 		loginMode === 'username_password' || loginMode === 'username_password_or_pin'
 	);
 	const loginSecretLabel = $derived(
-		loginMode === 'username_password_or_pin' ? `${m.password()} / PIN` : m.password()
+		loginMode === 'username_password_or_pin' ? m.pin_or_password() : m.password()
 	);
 	const missingLoginSecretMessage = $derived(
 		loginMode === 'username_password_or_pin'
@@ -355,7 +357,9 @@
 						<input
 							id={usernameInputId}
 							type="text"
-							inputmode="text"
+							inputmode={loginMode === 'username_password_or_pin' && suppressIdentifierKeyboard
+								? 'none'
+								: 'text'}
 							autocomplete="username"
 							class="input-bordered input w-full input-lg"
 							bind:value={username}
