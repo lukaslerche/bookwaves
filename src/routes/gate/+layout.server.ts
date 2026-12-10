@@ -11,12 +11,14 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	let middlewareUrl: string | undefined;
 	let middlewareType: string | undefined;
 	let { show_all_detected_items: showAllDetectedItems, compact } = DEFAULT_GATE_CONFIG;
+	let showShelfmark = true;
 
 	try {
 		const config = getConfig();
 		showAllDetectedItems =
 			config.gate?.show_all_detected_items ?? DEFAULT_GATE_CONFIG.show_all_detected_items;
 		compact = config.gate?.compact ?? DEFAULT_GATE_CONFIG.compact;
+		showShelfmark = !config.hide_shelfmark_on.includes('gate');
 		if (middlewareId) {
 			const middleware = config.middleware_instances.find((m) => m.id === middlewareId);
 			if (middleware) {
@@ -41,7 +43,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		},
 		gateConfig: {
 			showAllDetectedItems,
-			compact
+			compact,
+			showShelfmark
 		}
 	};
 };

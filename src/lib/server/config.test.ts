@@ -92,6 +92,26 @@ middleware_instances:
 		expect(parseConfigSource(`${MINIMAL}${gate}`).gate?.compact).toBe(enabled);
 	});
 
+	it('shows shelfmarks by default when hide_shelfmark_on is omitted', () => {
+		expect(parseConfigSource(MINIMAL).hide_shelfmark_on).toEqual([]);
+	});
+
+	it.each([
+		['[]', []],
+		['[borrow]', ['borrow']],
+		['[return]', ['return']],
+		['[list]', ['list']],
+		['[gate]', ['gate']],
+		['[return, gate]', ['return', 'gate']],
+		['[borrow, return, list, gate]', ['borrow', 'return', 'list', 'gate']],
+		['gate', []],
+		['[list, "Gate", account, 42, null]', ['list']]
+	])('hides shelfmarks only on supported screens listed in %s', (value, expected) => {
+		expect(parseConfigSource(`${MINIMAL}hide_shelfmark_on: ${value}`).hide_shelfmark_on).toEqual(
+			expected
+		);
+	});
+
 	it('defaults the checkout idle timeout to 60 seconds', () => {
 		expect(parseConfigSource(MINIMAL).checkout?.idle_timeout_seconds).toBe(60);
 	});

@@ -239,6 +239,10 @@ checkout:
       circulation_desk: SELF-CHECKOUT-CIRC1
       return_directives: []
 
+# Hide shelfmarks only on the listed screens: borrow, return, list (Book Info), gate.
+# Omitted or empty keeps shelfmarks visible. Return directives and summaries are not affected.
+hide_shelfmark_on: [] # Example: [return, gate]
+
 # Security gate display configuration
 gate:
   show_all_detected_items: true # If false, only secured items are shown/warned

@@ -17,6 +17,7 @@
 		showLoanStatus = false,
 		showBin = true,
 		showCover = true,
+		showShelfmark = true,
 		showSecurity = true,
 		showLibraryLocation = true,
 		showPublicationLine = true,
@@ -30,6 +31,7 @@
 		showLoanStatus?: boolean;
 		showBin?: boolean;
 		showCover?: boolean;
+		showShelfmark?: boolean;
 		showSecurity?: boolean;
 		showLibraryLocation?: boolean;
 		showPublicationLine?: boolean;
@@ -41,6 +43,7 @@
 	let loading = $state(true);
 	let fetchError = $state<string | null>(null);
 	const showOnLoan = $derived(showLoanStatus && mediaItem?.process_type === 'LOAN');
+	const shelfmark = $derived(showShelfmark ? mediaItem?.shelfmark : undefined);
 
 	onMount(async () => {
 		await fetchMediaItem();
@@ -214,11 +217,11 @@
 						</div>
 					{/if}
 				</div>
-				{#if mediaItem.shelfmark || showOnLoan || (showBin && mediaItem.returnDirective)}
+				{#if shelfmark || showOnLoan || (showBin && mediaItem.returnDirective)}
 					<div class="flex min-w-40 items-center justify-center gap-3 text-center">
-						{#if mediaItem.shelfmark}
+						{#if shelfmark}
 							<span class="text-lg font-semibold text-base-content/70">
-								{mediaItem.shelfmark}
+								{shelfmark}
 							</span>
 						{/if}
 						{#if showOnLoan}

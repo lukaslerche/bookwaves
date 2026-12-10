@@ -522,6 +522,7 @@
 											item={item.rfidData}
 											showBadges={false}
 											showBin={false}
+											showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('return')}
 											{checkoutContext}
 											bind:this={item.component}
 											onMediaItemLoaded={(mediaItem) => handleMediaItemLoaded(item, mediaItem)}

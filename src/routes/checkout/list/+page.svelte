@@ -219,7 +219,13 @@
 							animate:flip={{ duration: 200 }}
 						>
 							<div class="p-4 hover:bg-base-200">
-								<RFIDItem {item} showBadges={false} showLoanStatus {checkoutContext} />
+								<RFIDItem
+									{item}
+									showBadges={false}
+									showLoanStatus
+									showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('list')}
+									{checkoutContext}
+								/>
 							</div>
 						</li>
 					{:else}

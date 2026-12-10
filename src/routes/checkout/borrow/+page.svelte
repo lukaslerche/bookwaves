@@ -605,6 +605,7 @@
 												item={item.rfidData}
 												showBadges={false}
 												showBin={false}
+												showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('borrow')}
 												bind:this={item.component}
 												onMediaItemLoaded={(mediaItem) => handleMediaItemLoaded(item, mediaItem)}
 											/>

@@ -180,7 +180,10 @@ export interface ThemeConfig {
 	logo?: string;
 }
 
+const SHELFMARK_SCREENS = ['borrow', 'return', 'list', 'gate'] as const;
+
 export interface LMSConfig {
+	hide_shelfmark_on: (typeof SHELFMARK_SCREENS)[number][];
 	log_level?: LogLevel;
 	lms: {
 		type: string;
@@ -827,6 +830,9 @@ function normalizeConfigData(data: LMSConfig, requireTaggingFormats: boolean): L
 				: DEFAULT_TOP_ALIGNED_MODAL,
 		validation: parseLoginValidationConfig(data.login)
 	};
+	data.hide_shelfmark_on = Array.isArray(data.hide_shelfmark_on)
+		? data.hide_shelfmark_on.filter((screen) => SHELFMARK_SCREENS.includes(screen))
+		: [];
 	data.gate = parseGateConfig(data);
 	data.tagging = parseTaggingConfig(data);
 	data.checkout = parseCheckoutConfig(data);
@@ -1026,6 +1032,7 @@ export function getConfig(): LMSConfig {
 		}
 
 		cachedConfig = {
+			hide_shelfmark_on: [],
 			log_level: 'info',
 			lms: { type: 'mock', api_key: '' },
 			login: {

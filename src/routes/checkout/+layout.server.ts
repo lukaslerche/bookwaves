@@ -1,5 +1,9 @@
 import type { LayoutServerLoad } from './$types';
-import { DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS, getConfig } from '#lib/server/config.js';
+import {
+	DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
+	getConfig,
+	type LMSConfig
+} from '#lib/server/config.js';
 import { logger } from '#lib/server/logger.js';
 
 export const load: LayoutServerLoad = async ({ url }) => {
@@ -20,12 +24,14 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	let lmsType: string | undefined;
 	let noMediaFoundImageUrl: string | null = null;
 	let idleTimeoutSeconds: number | undefined;
+	let hideShelfmarkOn: LMSConfig['hide_shelfmark_on'] = [];
 
 	try {
 		const config = getConfig();
 		lmsType = config.lms.type;
 		noMediaFoundImageUrl = config.checkout?.no_media_found_image ?? null;
 		idleTimeoutSeconds = config.checkout?.idle_timeout_seconds;
+		hideShelfmarkOn = config.hide_shelfmark_on;
 
 		if (middlewareId) {
 			const middleware = config.middleware_instances.find((m) => m.id === middlewareId);
@@ -61,7 +67,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		},
 		checkoutConfig: {
 			idleTimeoutSeconds: idleTimeoutSeconds ?? DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
-			noMediaFoundImageUrl
+			noMediaFoundImageUrl,
+			hideShelfmarkOn
 		},
 		checkoutProfileId: checkoutProfileId || null,
 		checkoutProfile,

@@ -222,6 +222,7 @@
 											showBadges={false}
 											showBin={false}
 											showCover={!compact}
+											showShelfmark={data.gateConfig.showShelfmark}
 										/>
 									</div>
 								</li>
