@@ -118,7 +118,10 @@
 									{/if}
 								</div>
 								<div
-									class="flex items-center justify-center px-2 text-sm font-semibold text-base-content/70"
+									class="flex items-center justify-center px-2 text-sm font-semibold {session.type ===
+									'return'
+										? 'text-base-content/90'
+										: 'text-base-content/70'}"
 								>
 									{item.mediaItem?.shelfmark ?? '—'}
 								</div>
@@ -126,7 +129,7 @@
 									<div class="flex flex-col items-end justify-center gap-1">
 										<ReturnCart {directive} />
 										{#if directive.message}
-											<p class="max-w-48 text-right text-xs text-base-content/70">
+											<p class="max-w-48 text-right text-sm text-base-content/90">
 												{directive.message}
 											</p>
 										{/if}
