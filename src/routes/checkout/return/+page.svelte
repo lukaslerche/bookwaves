@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import ReturnCart from '#lib/components/ReturnCart.svelte';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
@@ -8,39 +10,29 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
-	import type { SvelteComponent } from 'svelte';
 	import { createReaderFromParams, getReaderConfigProblem } from '#lib/stores/reader-selection.js';
-	import type { RFIDData, RFIDReader } from '#lib/reader/interface.js';
-	import { returnItem } from '#lib/lms/lms.remote.js';
-	import type { LmsActionResult, LmsReturnDirective, MediaItem } from '#lib/lms/lms.js';
-	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
+	import { getItem, returnItem } from '#lib/lms/lms.remote.js';
 	import { clientLogger } from '#lib/client/logger.js';
-	import { classifyReaderOperationError } from '#lib/reader/operation-errors.js';
-	import { formatReaderOperationError } from '#lib/reader/operation-error-messages.js';
 	import {
 		getCheckoutSession,
 		startCheckoutSession,
 		addSessionItem,
 		clearCheckoutSession,
-		getItemIdentity,
-		type CheckoutSession,
-		type SessionItem
+		type CheckoutSession
 	} from '#lib/stores/checkout-session.js';
-	import { SvelteSet } from 'svelte/reactivity';
 	import { m } from '#lib/paraglide/messages.js';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 	import placeBooksDefaultImage from '#lib/assets/place_book.png';
+	import { createReturnWorkflow, type ReturnView } from './return-workflow.js';
 
 	let { data }: PageProps = $props();
 	const idleTimeoutSeconds = untrack(() => data.checkoutConfig.idleTimeoutSeconds);
+	const autoReturn = untrack(() => data.checkoutConfig.autoReturn);
 
 	let showSummaryModal = $state(false);
 	let countdownSeconds = $state<number | undefined>(undefined);
 	let currentSession: CheckoutSession | null = $state(null);
-	let readerUnsubscribe: (() => void) | null = null;
-	let readerInstance: RFIDReader | null = null;
 	const missingReaderParams = $derived(
 		!data.readerConfig.middlewareId || !data.readerConfig.readerId
 	);
@@ -84,29 +76,33 @@
 		}
 	});
 
-	type RFIDItemInstance = SvelteComponent & { refresh: () => Promise<void> };
-
-	type ProcessedItem = {
-		rfidData: RFIDData;
-		mediaItem: MediaItem | null;
-		mediaResolved: boolean;
-		actionReady: boolean;
-		directive?: LmsReturnDirective | null;
-		status: 'checking' | 'returning' | 'success' | 'failed';
-		message?: string;
-		rfidWarning?: string;
-		rfidRetrying?: boolean;
-		component?: RFIDItemInstance | null; // Reference to RFIDItem component
-	};
-
-	let processedItems: Array<ProcessedItem> = $state([]);
-
-	function startIdleCountdown() {
-		idleCountdown.start();
-	}
+	let view: ReturnView = $state.raw({ rows: [], busy: false, finishing: false });
+	let selectionNotice = $state('');
+	const workflow = createReturnWorkflow({
+		autoReturn,
+		getContext: () => checkoutContext,
+		getWarning: () => workflowWarning,
+		async lookup(barcode, context) {
+			const request = getItem({ barcode, context });
+			if (!autoReturn) await request.refresh();
+			return await request;
+		},
+		submit: (barcode, context) => returnItem({ barcode, context }),
+		onChange: (next) => (view = next),
+		onDetection: () => {
+			selectionNotice = '';
+			resetIdleCountdown();
+		},
+		onOutcome: (outcome) => {
+			const session = getCheckoutSession();
+			if (session?.type !== 'return' || session.startedAt !== currentSession?.startedAt) return;
+			currentSession = addSessionItem(outcome);
+		},
+		onDone: () => (showSummaryModal = true)
+	});
 
 	function resetIdleCountdown(event?: Event) {
-		if (showSummaryModal) return;
+		if (view.finishing) return;
 		idleCountdown.reset(event);
 	}
 
@@ -115,246 +111,19 @@
 		countdownSeconds = undefined;
 	}
 
-	function dedupeSessionItems(items: SessionItem[]): SessionItem[] {
-		const seen = new SvelteSet<string>();
-		const unique: SessionItem[] = [];
-
-		for (const item of items) {
-			const identity = getItemIdentity(item.rfidData);
-			if (seen.has(identity)) continue;
-			seen.add(identity);
-			unique.push(item);
-		}
-
-		return unique;
+	function canConfirm(item: ReturnView['rows'][number]) {
+		return item.canReturn && item.checkoutProfileId === checkoutContext?.checkoutProfileId;
 	}
 
-	async function handleMediaItemLoaded(processed: ProcessedItem, mediaItem: MediaItem | null) {
-		if (processed.status !== 'checking') return;
-
-		processed.mediaResolved = true;
-		processed.mediaItem = mediaItem;
-		processed.directive = mediaItem?.returnDirective ?? processed.directive ?? null;
-
-		if (!processed.actionReady) {
-			processed.message = m.waiting_for_stable_signal_message();
-			processedItems = [...processedItems];
-			return;
-		}
-
-		await attemptReturn(processed);
+	function removeFromSelection(key: number) {
+		if (workflow.remove(key)) selectionNotice = m.removed_from_return_selection();
 	}
 
-	async function attemptReturn(processed: ProcessedItem) {
-		if (processed.status !== 'checking' || !processed.actionReady || !processed.mediaResolved) {
-			return;
-		}
-
-		if (workflowWarning) {
-			processed.status = 'failed';
-			processed.message = workflowWarning ?? undefined;
-			processedItems = [...processedItems];
-			return;
-		}
-
-		const mediaItem = processed.mediaItem;
-
-		if (!mediaItem) {
-			processed.status = 'failed';
-			processed.message = m.item_not_found_in_lms_message();
-			processedItems = [...processedItems];
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: null,
-				directive: null,
-				timestamp: Date.now(),
-				status: 'failed',
-				message: processed.message
-			});
-			currentSession = getCheckoutSession();
-			return;
-		}
-
-		// Try to return the item
-		processed.status = 'returning';
-		processed.message = m.awaiting_lms_response_message();
-		processedItems = [...processedItems];
-
-		let result: LmsActionResult | undefined;
-		try {
-			result = await returnItem({
-				barcode: processed.rfidData.mediaId || processed.rfidData.id,
-				context: checkoutContext
-			});
-		} catch (error) {
-			clientLogger.error({ err: error }, 'Return item call failed');
-			result = { ok: false, reasonKey: 'error_unexpected_return' };
-		}
-
-		if (result?.ok) {
-			processed.status = 'success';
-			const msgFn = result.messageKey
-				? (m as unknown as Record<string, () => string>)[result.messageKey]
-				: undefined;
-			processed.message = msgFn?.() ?? result.message ?? m.successfully_returned_message();
-			processed.directive =
-				result.directive ?? processed.directive ?? mediaItem?.returnDirective ?? null;
-			// Refresh the RFIDItem to show updated status
-			if (processed.component?.refresh) {
-				await processed.component.refresh();
-			}
-			const itemForSession = result.item ?? mediaItem;
-			processed.mediaItem = itemForSession ?? processed.mediaItem;
-			processed.rfidWarning = undefined;
-
-			if (readerInstance?.secure) {
-				try {
-					const secureResult = await readerInstance.secure(processed.rfidData.id);
-					if (!secureResult.success) {
-						processed.rfidWarning = formatRfidSecurityWarning(
-							new Error(secureResult.message ?? m.unknown_error())
-						);
-					}
-				} catch (err) {
-					clientLogger.error({ err }, 'Failed to secure item after return');
-					processed.rfidWarning = formatRfidSecurityWarning(err);
-				}
-			}
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: itemForSession,
-				directive: processed.directive ?? null,
-				timestamp: Date.now(),
-				status: 'success',
-				message: processed.message,
-				rfidWarning: processed.rfidWarning
-			});
-		} else {
-			processed.status = 'failed';
-			const reasonFn = result?.reasonKey
-				? (m as unknown as Record<string, () => string>)[result.reasonKey]
-				: undefined;
-			const reason = reasonFn?.() ?? result?.reason ?? m.error_failed_to_return();
-			//const details = result?.errors?.length ? `: ${result.errors.join('; ')}` : '';
-			processed.message = reason; // + details;
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem,
-				directive: processed.directive ?? null,
-				timestamp: Date.now(),
-				status: 'failed',
-				message: processed.message
-			});
-		}
-
-		processedItems = [...processedItems];
-		currentSession = getCheckoutSession();
-	}
-
-	function formatRfidSecurityWarning(error: unknown): string {
-		return m.rfid_security_update_warning({
-			error: formatReaderOperationError(classifyReaderOperationError('secure', error))
-		});
-	}
-
-	async function retryRfidSecure(processed: ProcessedItem) {
-		if (!readerInstance || processed.status !== 'success' || processed.rfidRetrying) return;
-
-		processed.rfidWarning = undefined;
-		processed.rfidRetrying = true;
-		processedItems = [...processedItems];
-
-		try {
-			const result = await readerInstance.secure(processed.rfidData.id);
-			if (!result.success) {
-				processed.rfidWarning = formatRfidSecurityWarning(
-					new Error(result.message ?? m.unknown_error())
-				);
-			}
-		} catch (error) {
-			clientLogger.error({ err: error }, 'RFID secure retry failed');
-			processed.rfidWarning = formatRfidSecurityWarning(error);
-		} finally {
-			processed.rfidRetrying = false;
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: processed.mediaItem,
-				directive: processed.directive ?? null,
-				timestamp: Date.now(),
-				status: 'success',
-				message: processed.message ?? m.successfully_returned_message(),
-				rfidWarning: processed.rfidWarning
-			});
-			processedItems = [...processedItems];
-			currentSession = getCheckoutSession();
-		}
-	}
-
-	function processItem(rfidData: RFIDData, actionReady: boolean) {
-		const identity = getItemIdentity(rfidData);
-		const existing = processedItems.find((p) => getItemIdentity(p.rfidData) === identity);
-
-		if (existing) {
-			existing.rfidData = rfidData;
-			existing.actionReady = existing.actionReady || actionReady;
-			if (existing.status === 'checking' && existing.actionReady && existing.mediaResolved) {
-				void attemptReturn(existing);
-			}
-			processedItems = [...processedItems];
-			return;
-		}
-
-		resetIdleCountdown();
-
-		// Add item with checking status
-		const processed: ProcessedItem = {
-			rfidData,
-			mediaItem: null,
-			mediaResolved: false,
-			actionReady,
-			status: 'checking',
-			message: m.preparing_to_return_message()
-		};
-
-		if (!actionReady) {
-			processed.message = m.waiting_for_stable_signal_message();
-		}
-
-		processedItems = [processed, ...processedItems];
-	}
-
-	onMount(async () => {
-		clientLogger.debug('Page data:', data);
-		startIdleCountdown();
-
-		// Initialize or restore session
-		let session = getCheckoutSession();
-		if (!session || session.type !== 'return') {
-			session = startCheckoutSession('return');
-		}
-		currentSession = session;
-
-		// Restore processed items from session
-		if (session.items.length > 0) {
-			const uniqueItems = dedupeSessionItems(session.items);
-			processedItems = uniqueItems.map((item) => ({
-				rfidData: item.rfidData,
-				mediaItem: item.mediaItem,
-				mediaResolved: true,
-				actionReady: true,
-				directive: item.directive ?? null,
-				status: item.status === 'success' ? 'success' : 'failed',
-				message: item.message,
-				rfidWarning: item.rfidWarning,
-				component: null
-			}));
-		}
+	onMount(() => {
+		idleCountdown.start();
+		const stored = getCheckoutSession();
+		currentSession = stored?.type === 'return' ? stored : startCheckoutSession('return');
+		workflow.restore(currentSession.items);
 
 		// Create a reader instance from URL params or localStorage
 		const reader = createReaderFromParams(
@@ -363,8 +132,6 @@
 			data.readerConfig.middlewareUrl,
 			data.readerConfig.middlewareType
 		);
-
-		readerInstance = reader ?? null;
 
 		if (!reader) {
 			clientLogger.error(
@@ -381,47 +148,17 @@
 
 		readerError = null;
 
-		const unsubscribe = reader.startMonitoring((event) => {
-			clientLogger.debug('Event type:', event.type);
-			clientLogger.debug('Item:', event.item);
-
-			if (event.type === 'added') {
-				const actionReady =
-					typeof event.item.stable === 'undefined' ? true : event.item.stable === true;
-				processItem(event.item, actionReady);
-				return;
-			}
-
-			if (event.type === 'stable') {
-				clientLogger.info('Return became stable:', event.item.id);
-				processItem(event.item, true);
-			}
-		});
-
-		// Store the unsubscribe function
-		readerUnsubscribe = unsubscribe;
+		workflow.monitor(reader);
 	});
 
 	onDestroy(() => {
 		stopIdleCountdown();
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
-		}
-		readerInstance = null;
+		workflow.dispose();
 	});
 
 	function handleDoneClick() {
-		if (showSummaryModal) return;
-
 		stopIdleCountdown();
-
-		// Stop reader monitoring
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
-		}
-		showSummaryModal = true;
+		workflow.finish();
 	}
 
 	function handleSummaryConfirm() {
@@ -474,13 +211,34 @@
 				</div>
 				<div class="text-white">
 					<h1 class="text-4xl font-bold drop-shadow-lg">{m.return_label()}</h1>
-					<p class="text-base opacity-90">{m.return_description()}</p>
+					<p class="text-base opacity-90">
+						{autoReturn ? m.return_description() : m.manual_return_description()}
+					</p>
 				</div>
 			</div>
-			<div class="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
+			<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center md:ml-auto">
 				<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={resetIdleCountdown} />
-				<button class="btn shadow-xl btn-accent btn-lg" onclick={handleDoneClick}>
-					<Check />{m.i_am_done()}
+				{#if !autoReturn}
+					<button
+						type="button"
+						class="btn btn-lg btn-primary"
+						onclick={workflow.returnAll}
+						disabled={view.busy || view.finishing || !view.rows.some(canConfirm)}
+					>
+						{m.return_all_ready()}
+					</button>
+				{/if}
+				<button
+					type="button"
+					class="btn shadow-xl btn-accent btn-lg"
+					onclick={handleDoneClick}
+					disabled={view.finishing}
+				>
+					{#if view.finishing && view.busy}
+						<span class="loading loading-spinner"></span>{m.awaiting_lms_response_message()}
+					{:else}
+						<Check />{m.i_am_done()}
+					{/if}
 				</button>
 			</div>
 		</header>
@@ -488,15 +246,13 @@
 		<div class="mb-8">
 			<div class="card bg-base-100 shadow-2xl">
 				<div class="card-body p-0">
-					<ul class="">
-						<!--<li
-							class="flex flex-row items-center justify-between menu-title px-6 py-4 text-base opacity-70"
-						>
-							<span class="text-lg">{m.items_to_return()}</span>
-							<span class="badge badge-lg badge-info">{processedItems.length}</span>
-						</li>-->
-						{#each processedItems as item (item.rfidData.id)}
-							{@const directive = item.directive ?? item.mediaItem?.returnDirective}
+					{#if !autoReturn}
+						<p class={['px-4 pt-4 text-sm', { 'sr-only': !selectionNotice }]} role="status">
+							{selectionNotice}
+						</p>
+					{/if}
+					<ul>
+						{#each view.rows as item (item.key)}
 							<li
 								class="border-t border-base-200"
 								in:fly={{ y: -10, duration: 160 }}
@@ -506,19 +262,45 @@
 								<div class="flex flex-col gap-4 p-4 hover:bg-base-200 md:flex-row md:items-center">
 									<div class="flex-1 md:max-w-[75%] md:basis-3/4">
 										<RFIDItem
-											item={item.rfidData}
+											item={item.tag}
 											showBadges={false}
 											showBin={false}
 											showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('return')}
-											{checkoutContext}
-											bind:this={item.component}
-											onMediaItemLoaded={(mediaItem) => handleMediaItemLoaded(item, mediaItem)}
+											lookup={{ ...item.lookup, reload: () => workflow.reload(item.key) }}
 										/>
 									</div>
 									<div
 										class="ml-0 flex items-center gap-2 md:ml-4 md:max-w-[25%] md:basis-1/4 md:justify-end"
 									>
-										{#if item.status === 'checking' || item.status === 'returning'}
+										{#if !autoReturn && item.status === 'checking'}
+											{@const title =
+												item.lookup.mediaItem?.title || item.tag.mediaId || item.tag.id}
+											<div class="flex w-full flex-col gap-2">
+												<p class="text-sm" aria-live="polite">
+													{item.checkoutProfileId === checkoutContext?.checkoutProfileId
+														? item.message
+														: m.return_terminal_changed()}
+												</p>
+												<button
+													type="button"
+													class="btn btn-primary"
+													aria-label={m.return_title({ title })}
+													onclick={() => workflow.returnOne(item.key)}
+													disabled={view.busy || view.finishing || !canConfirm(item)}
+												>
+													{m.return_label()}
+												</button>
+												<button
+													type="button"
+													class="btn btn-outline"
+													aria-label={m.remove_title_from_return_selection({ title })}
+													onclick={() => removeFromSelection(item.key)}
+													disabled={view.finishing}
+												>
+													{m.remove_from_return_selection()}
+												</button>
+											</div>
+										{:else if item.status === 'checking' || item.status === 'returning'}
 											<div
 												class="card w-full border border-base-300 bg-base-100 px-4 py-3 shadow-sm"
 											>
@@ -534,24 +316,27 @@
 												class="card w-full border border-success/40 bg-success/10 px-4 py-4 text-base text-success shadow-sm"
 											>
 												<div class="flex flex-col gap-2">
-													{#if directive}
-														<ReturnCart {directive} compact />
+													{#if item.directive}
+														<ReturnCart directive={item.directive} compact />
 													{/if}
 													<div class="flex items-center gap-3">
 														<Check />
 														<span class="text-left">{item.message}</span>
 													</div>
-													{#if item.rfidWarning || item.rfidRetrying}
+													{#if item.rfidWarning || item.retrying}
 														<div class="rounded-md bg-warning/20 p-3 text-warning">
 															{#if item.rfidWarning}
 																<p class="text-left text-sm">{item.rfidWarning}</p>
 															{/if}
 															<button
 																class="btn mt-2 btn-sm btn-warning"
-																onclick={() => retryRfidSecure(item)}
-																disabled={item.rfidRetrying}
+																onclick={() => workflow.retrySecurity(item.key)}
+																disabled={item.retrying ||
+																	!item.canRetry ||
+																	view.finishing ||
+																	(!autoReturn && view.busy)}
 															>
-																{#if item.rfidRetrying}
+																{#if item.retrying}
 																	<span class="loading loading-xs loading-spinner"></span>
 																	{m.retrying_rfid_security_update()}...
 																{:else}

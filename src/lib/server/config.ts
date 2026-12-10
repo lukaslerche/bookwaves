@@ -158,6 +158,7 @@ export interface CheckoutProfileConfig {
 
 export interface CheckoutConfig {
 	auto_borrow: boolean;
+	auto_return: boolean;
 	idle_timeout_seconds: number;
 	profiles?: CheckoutProfileConfig[];
 	no_media_found_image?: string;
@@ -233,6 +234,7 @@ const DEFAULT_TAGGING_CONFIG: Required<TaggingConfig> = {
 export const DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS = 60;
 const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	auto_borrow: true,
+	auto_return: true,
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
 	no_media_found_image: undefined
@@ -743,6 +745,7 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 
 	return {
 		auto_borrow: data.checkout?.auto_borrow !== false,
+		auto_return: data.checkout?.auto_return !== false,
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),
 		no_media_found_image:

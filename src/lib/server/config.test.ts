@@ -157,6 +157,23 @@ login:
 		expect(parseConfigSource(`${MINIMAL}${checkout}`).checkout?.auto_borrow).toBe(expected);
 	});
 
+	it.each([
+		['omitted', '', true, true],
+		['enabled', 'checkout: { auto_return: true }', true, true],
+		['disabled', 'checkout: { auto_return: false }', false, true],
+		['quoted', 'checkout: { auto_return: "false" }', true, true],
+		['manual Borrow only', 'checkout: { auto_borrow: false }', true, false],
+		['both manual', 'checkout: { auto_borrow: false, auto_return: false }', false, false]
+	])(
+		'normalizes automatic Return independently when %s',
+		(_label, checkout, autoReturn, autoBorrow) => {
+			expect(parseConfigSource(`${MINIMAL}${checkout}`).checkout).toMatchObject({
+				auto_return: autoReturn,
+				auto_borrow: autoBorrow
+			});
+		}
+	);
+
 	it('defaults the checkout idle timeout to 60 seconds', () => {
 		expect(parseConfigSource(MINIMAL).checkout?.idle_timeout_seconds).toBe(60);
 	});

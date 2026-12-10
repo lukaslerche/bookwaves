@@ -124,6 +124,23 @@ it('does not invent a cart or shelfmark for a successful return', async () => {
 	expect(body).not.toContain('<img');
 });
 
+it('shows both recorded returns when different media IDs shared an EPC', async () => {
+	const items = [item('success', 'first'), item('success', 'second')].map((entry) => ({
+		...entry,
+		rfidData: { ...entry.rfidData, id: 'same-epc', mediaId: entry.mediaItem?.barcode }
+	}));
+	const { body } = await render(CheckoutSummaryModal, {
+		props: {
+			idleTimeoutSeconds: 60,
+			onConfirm: () => {},
+			session: { type: 'return', startedAt: 0, items }
+		}
+	});
+
+	expect(body).toContain('Book first');
+	expect(body).toContain('Book second');
+});
+
 it('keeps the original shelfmark style and omits the return cart for Borrow', async () => {
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {

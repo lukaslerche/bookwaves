@@ -2,7 +2,7 @@
 	import ReturnCart from './ReturnCart.svelte';
 	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
 	import type { CheckoutSession, SessionItem } from '#lib/stores/checkout-session.js';
-	import { getSuccessfulItems } from '#lib/stores/checkout-session.js';
+	import { getItemIdentity, getSuccessfulItems } from '#lib/stores/checkout-session.js';
 	import type { LmsReturnDirective } from '#lib/lms/lms.js';
 	import { Check, TriangleAlert } from '@lucide/svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -83,7 +83,7 @@
 				</h4>
 
 				<ul class="space-y-2">
-					{#each successfulItems as item (item.rfidData.id)}
+					{#each successfulItems as item (getItemIdentity(item.rfidData))}
 						{@const directive = getReturnDirective(item)}
 						<li class="flex items-stretch gap-3 rounded-lg bg-success/10 p-3">
 							<span class="text-success"><Check /></span>
@@ -139,7 +139,7 @@
 					{m.could_not_be_processed()}
 				</h4>
 				<ul class="space-y-2">
-					{#each failedItems as item (item.rfidData.id)}
+					{#each failedItems as item (getItemIdentity(item.rfidData))}
 						<li class="flex items-stretch gap-3 rounded-lg bg-warning/10 p-3">
 							<span class="text-warning"><TriangleAlert /></span>
 							<div class="grid min-w-0 flex-1 grid-cols-[1fr_auto] items-stretch gap-4">
