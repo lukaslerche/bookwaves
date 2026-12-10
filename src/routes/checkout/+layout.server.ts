@@ -23,6 +23,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	} | null = null;
 	let lmsType: string | undefined;
 	let noMediaFoundImageUrl: string | null = null;
+	let autoBorrow = true;
 	let idleTimeoutSeconds: number | undefined;
 	let hideShelfmarkOn: LMSConfig['hide_shelfmark_on'] = [];
 	let suppressIdentifierKeyboard = false;
@@ -33,6 +34,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		lmsType = config.lms.type;
 		noMediaFoundImageUrl = config.checkout?.no_media_found_image ?? null;
 		idleTimeoutSeconds = config.checkout?.idle_timeout_seconds;
+		autoBorrow = config.checkout?.auto_borrow ?? true;
 		hideShelfmarkOn = config.hide_shelfmark_on;
 		suppressIdentifierKeyboard = config.login?.suppress_identifier_keyboard ?? false;
 		loginIdleTimeoutSeconds = config.login?.idle_timeout_seconds;
@@ -70,6 +72,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 			middlewareType
 		},
 		checkoutConfig: {
+			autoBorrow,
 			idleTimeoutSeconds: idleTimeoutSeconds ?? DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 			noMediaFoundImageUrl,
 			hideShelfmarkOn

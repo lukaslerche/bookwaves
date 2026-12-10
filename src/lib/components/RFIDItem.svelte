@@ -10,6 +10,7 @@
 
 	let {
 		item,
+		lookup,
 		highlight = false,
 		showRfidDetails = false,
 		onMediaItemLoaded,
@@ -24,6 +25,13 @@
 		checkoutContext
 	}: {
 		item: RFIDData;
+		/** Supplied when the workflow also needs the lookup to decide whether it can act. */
+		lookup?: {
+			mediaItem: MediaItem | null;
+			loading: boolean;
+			error?: string;
+			reload: () => void;
+		};
 		highlight?: boolean;
 		showRfidDetails?: boolean;
 		onMediaItemLoaded?: (mediaItem: MediaItem | null) => void;
@@ -39,18 +47,20 @@
 		checkoutContext?: CheckoutContext;
 	} = $props();
 
-	let mediaItem = $state<MediaItem | null>(null);
-	let loading = $state(true);
+	let fetchedItem = $state<MediaItem | null>(null);
+	let fetching = $state(true);
 	let fetchError = $state<string | null>(null);
+	const mediaItem = $derived(lookup ? lookup.mediaItem : fetchedItem);
+	const loading = $derived(lookup ? lookup.loading : fetching);
 	const showOnLoan = $derived(showLoanStatus && mediaItem?.process_type === 'LOAN');
 	const shelfmark = $derived(showShelfmark ? mediaItem?.shelfmark : undefined);
 
 	onMount(async () => {
-		await fetchMediaItem();
+		if (!lookup) await fetchMediaItem();
 	});
 
 	async function fetchMediaItem() {
-		loading = true;
+		fetching = true;
 		fetchError = null;
 		try {
 			const itemQuery = getItem({
@@ -59,19 +69,15 @@
 			});
 			// A re-scan in Buchinfo must check the LMS rather than reuse a cached query.
 			if (showLoanStatus) await itemQuery.refresh();
-			mediaItem = await itemQuery;
-			if (onMediaItemLoaded) {
-				onMediaItemLoaded(mediaItem);
-			}
+			fetchedItem = await itemQuery;
+			onMediaItemLoaded?.(fetchedItem);
 		} catch (error) {
 			clientLogger.error('Failed to fetch media item:', error);
-			mediaItem = null;
+			fetchedItem = null;
 			fetchError = m.unable_to_load_media_information();
-			if (onMediaItemLoaded) {
-				onMediaItemLoaded(null);
-			}
+			onMediaItemLoaded?.(null);
 		} finally {
-			loading = false;
+			fetching = false;
 		}
 	}
 
@@ -284,9 +290,9 @@
 				<div class="flex min-w-0 flex-1 flex-col gap-2 text-xs">
 					<div class="text-sm font-semibold">{m.media_information_unavailable()}</div>
 					<div class="italic opacity-60">
-						{fetchError ?? m.unable_to_load_media_information()}
+						{(lookup ? lookup.error : fetchError) ?? m.unable_to_load_media_information()}
 					</div>
-					<button class="btn w-full btn-outline btn-sm" onclick={fetchMediaItem}>
+					<button class="btn w-full btn-outline btn-sm" onclick={lookup?.reload ?? fetchMediaItem}>
 						{m.reload()}
 					</button>
 				</div>

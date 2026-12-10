@@ -8,34 +8,32 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
-	import type { SvelteComponent } from 'svelte';
 	import { createReaderFromParams, getReaderConfigProblem } from '#lib/stores/reader-selection.js';
-	import type { RFIDData, RFIDReader } from '#lib/reader/interface.js';
-	import { borrowItem, logoutUser, resumeCurrentUserSession } from '#lib/lms/lms.remote.js';
-	import type { LmsActionResult, MediaItem } from '#lib/lms/lms.js';
+	import {
+		borrowItem,
+		getItem,
+		logoutUser,
+		resumeCurrentUserSession
+	} from '#lib/lms/lms.remote.js';
 	import { getAuthUser, clearAuthUser, setAuthUser } from '#lib/stores/auth.js';
 	import { goto, refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { clientLogger } from '#lib/client/logger.js';
-	import { classifyReaderOperationError } from '#lib/reader/operation-errors.js';
-	import { formatReaderOperationError } from '#lib/reader/operation-error-messages.js';
 	import {
 		getCheckoutSession,
 		startCheckoutSession,
 		addSessionItem,
 		clearCheckoutSession,
-		getItemIdentity,
-		type CheckoutSession,
-		type SessionItem
+		type CheckoutSession
 	} from '#lib/stores/checkout-session.js';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { createBorrowWorkflow, type BorrowView } from './borrow-workflow.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 	import placeBooksDefaultImage from '#lib/assets/place_book.png';
 
 	let { data }: PageProps = $props();
-	const idleTimeoutSeconds = untrack(() => data.checkoutConfig.idleTimeoutSeconds);
+	const { idleTimeoutSeconds, autoBorrow } = untrack(() => data.checkoutConfig);
 
 	const needsLogin = $derived(data.requiresAuth || !data.account);
 	const loginMode = $derived(data.loginMode ?? 'username_password');
@@ -43,8 +41,7 @@
 	let showSummaryModal = $state(false);
 	let countdownSeconds = $state<number | undefined>(undefined);
 	let currentSession: CheckoutSession | null = $state(null);
-	let readerUnsubscribe: (() => void) | null = null;
-	let readerInstance: RFIDReader | null = null;
+	let destroyed = false;
 	const missingReaderParams = $derived(
 		!data.readerConfig.middlewareId || !data.readerConfig.readerId
 	);
@@ -84,22 +81,38 @@
 		}
 	});
 
-	type RFIDItemInstance = SvelteComponent & { refresh: () => Promise<void> };
-
-	type ProcessedItem = {
-		rfidData: RFIDData;
-		mediaItem: MediaItem | null;
-		mediaResolved: boolean;
-		actionReady: boolean;
-		status: 'checking' | 'lending' | 'success' | 'failed';
-		message?: string;
-		rfidWarning?: string;
-		rfidRetrying?: boolean;
-		component?: RFIDItemInstance | null; // Reference to RFIDItem component
-	};
-
-	let processedItems: Array<ProcessedItem> = $state([]);
+	let view: BorrowView = $state.raw({ rows: [], busy: false, finishing: false });
+	let selectionNotice = $state('');
 	let sessionInitialized = false;
+	const workflow = createBorrowWorkflow({
+		autoBorrow,
+		async lookup(barcode) {
+			const request = getItem({ barcode });
+			if (!autoBorrow) await request.refresh();
+			return await request;
+		},
+		borrow: (barcode) =>
+			borrowItem({
+				barcode,
+				context: checkoutProfileId && checkoutProfileRequired ? { checkoutProfileId } : undefined
+			}),
+		getWarning: () => workflowWarning,
+		onChange: (next) => (view = next),
+		onDetection: () => {
+			selectionNotice = '';
+			resetIdleCountdown();
+		},
+		onOutcome: (outcome) => {
+			const session = getCheckoutSession();
+			if (session?.type !== 'borrow' || session.startedAt !== currentSession?.startedAt) return;
+			currentSession = addSessionItem(outcome);
+		},
+		onDone: () => (showSummaryModal = true)
+	});
+
+	function removeFromSelection(key: number) {
+		if (workflow.remove(key)) selectionNotice = m.removed_from_borrow_selection();
+	}
 
 	function startIdleCountdown() {
 		idleCountdown.start();
@@ -115,210 +128,6 @@
 		countdownSeconds = undefined;
 	}
 
-	function dedupeSessionItems(items: SessionItem[]): SessionItem[] {
-		const seen = new SvelteSet<string>();
-		const unique: SessionItem[] = [];
-
-		for (const item of items) {
-			const identity = getItemIdentity(item.rfidData);
-			if (seen.has(identity)) continue;
-			seen.add(identity);
-			unique.push(item);
-		}
-
-		return unique;
-	}
-
-	async function handleMediaItemLoaded(processed: ProcessedItem, mediaItem: MediaItem | null) {
-		if (processed.status !== 'checking') return;
-
-		processed.mediaResolved = true;
-		processed.mediaItem = mediaItem;
-
-		if (!processed.actionReady) {
-			processed.message = m.waiting_for_stable_signal_message();
-			processedItems = [...processedItems];
-			return;
-		}
-
-		await attemptBorrow(processed);
-	}
-
-	async function attemptBorrow(processed: ProcessedItem) {
-		if (processed.status !== 'checking' || !processed.actionReady || !processed.mediaResolved) {
-			return;
-		}
-
-		if (workflowWarning) {
-			processed.status = 'failed';
-			processed.message = workflowWarning ?? undefined;
-			processedItems = [...processedItems];
-			return;
-		}
-
-		const mediaItem = processed.mediaItem;
-
-		if (!mediaItem) {
-			processed.status = 'failed';
-			processed.message = m.item_not_found_in_lms_message();
-			processedItems = [...processedItems];
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: null,
-				timestamp: Date.now(),
-				status: 'failed',
-				message: processed.message
-			});
-			currentSession = getCheckoutSession();
-			return;
-		}
-
-		// Try to lend the item
-		processed.status = 'lending';
-		processed.message = m.awaiting_lms_response_message();
-		processedItems = [...processedItems];
-
-		let result: LmsActionResult | undefined;
-		try {
-			const context =
-				checkoutProfileId && checkoutProfileRequired ? { checkoutProfileId } : undefined;
-			result = await borrowItem({
-				barcode: processed.rfidData.mediaId || processed.rfidData.id,
-				context
-			});
-		} catch (error) {
-			clientLogger.error({ err: error }, 'Borrow item call failed');
-			result = { ok: false, reason: m.unexpected_error_lending_message() };
-		}
-
-		if (result?.ok) {
-			processed.status = 'success';
-			const msgFn = result.messageKey
-				? (m as unknown as Record<string, () => string>)[result.messageKey]
-				: undefined;
-			processed.message = msgFn?.() ?? result.message ?? m.successfully_borrowed_message();
-			// Refresh the RFIDItem to show updated status
-			if (processed.component?.refresh) {
-				await processed.component.refresh();
-			}
-			const itemForSession = result.item ?? mediaItem;
-			processed.mediaItem = itemForSession ?? processed.mediaItem;
-			processed.rfidWarning = undefined;
-
-			if (readerInstance?.unsecure) {
-				try {
-					const unsecureResult = await readerInstance.unsecure(processed.rfidData.id);
-					if (!unsecureResult.success) {
-						processed.rfidWarning = formatRfidSecurityWarning(
-							new Error(unsecureResult.message ?? m.unknown_error())
-						);
-					}
-				} catch (err) {
-					clientLogger.error({ err }, 'Failed to unsecure item after borrow');
-					processed.rfidWarning = formatRfidSecurityWarning(err);
-				}
-			}
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: itemForSession,
-				timestamp: Date.now(),
-				status: 'success',
-				message: processed.message,
-				rfidWarning: processed.rfidWarning
-			});
-		} else {
-			processed.status = 'failed';
-			const reasonFn = result?.reasonKey
-				? (m as unknown as Record<string, () => string>)[result.reasonKey]
-				: undefined;
-			const reason = reasonFn?.() ?? result?.reason ?? m.lending_failure_message();
-			//const details = result?.errors?.length ? `: ${result.errors.join('; ')}` : '';
-			processed.message = reason; // + details;
-
-			// Add to session
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem,
-				timestamp: Date.now(),
-				status: 'failed',
-				message: processed.message
-			});
-		}
-
-		processedItems = [...processedItems];
-		currentSession = getCheckoutSession();
-	}
-
-	function formatRfidSecurityWarning(error: unknown): string {
-		return m.rfid_security_update_warning({
-			error: formatReaderOperationError(classifyReaderOperationError('unsecure', error))
-		});
-	}
-
-	async function retryRfidUnsecure(processed: ProcessedItem) {
-		if (!readerInstance || processed.status !== 'success' || processed.rfidRetrying) return;
-
-		processed.rfidWarning = undefined;
-		processed.rfidRetrying = true;
-		processedItems = [...processedItems];
-
-		try {
-			const result = await readerInstance.unsecure(processed.rfidData.id);
-			if (!result.success) {
-				processed.rfidWarning = formatRfidSecurityWarning(
-					new Error(result.message ?? m.unknown_error())
-				);
-			}
-		} catch (error) {
-			clientLogger.error({ err: error }, 'RFID unsecure retry failed');
-			processed.rfidWarning = formatRfidSecurityWarning(error);
-		} finally {
-			processed.rfidRetrying = false;
-			addSessionItem({
-				rfidData: processed.rfidData,
-				mediaItem: processed.mediaItem,
-				timestamp: Date.now(),
-				status: 'success',
-				message: processed.message ?? m.successfully_borrowed_message(),
-				rfidWarning: processed.rfidWarning
-			});
-			processedItems = [...processedItems];
-			currentSession = getCheckoutSession();
-		}
-	}
-
-	function processItem(rfidData: RFIDData, actionReady: boolean) {
-		const identity = getItemIdentity(rfidData);
-		const existing = processedItems.find((p) => getItemIdentity(p.rfidData) === identity);
-
-		if (existing) {
-			existing.rfidData = rfidData;
-			existing.actionReady = existing.actionReady || actionReady;
-			if (existing.status === 'checking' && existing.actionReady && existing.mediaResolved) {
-				void attemptBorrow(existing);
-			}
-			processedItems = [...processedItems];
-			return;
-		}
-
-		resetIdleCountdown();
-
-		// Add item with checking status
-		const processed: ProcessedItem = {
-			rfidData,
-			mediaItem: null,
-			mediaResolved: false,
-			actionReady,
-			status: 'checking',
-			message: actionReady ? m.preparing_to_borrow_message() : m.waiting_for_stable_signal_message()
-		};
-		processedItems = [processed, ...processedItems];
-	}
-
 	async function initSessionAndReader(activeUser: string): Promise<boolean> {
 		// Initialize or restore session once
 		if (!sessionInitialized) {
@@ -329,33 +138,17 @@
 			currentSession = session;
 			sessionInitialized = true;
 
-			if (session.items.length > 0 && processedItems.length === 0) {
-				const uniqueItems = dedupeSessionItems(session.items);
-				processedItems = uniqueItems.map((item) => ({
-					rfidData: item.rfidData,
-					mediaItem: item.mediaItem,
-					mediaResolved: true,
-					actionReady: true,
-					status: item.status === 'success' ? 'success' : 'failed',
-					message: item.message,
-					rfidWarning: item.rfidWarning,
-					component: null
-				}));
-			}
+			workflow.restore(session.items);
 		}
 
 		if (!activeUser) return false;
 
-		if (!(await resumeCurrentUserSession())) {
+		const resumed = await resumeCurrentUserSession();
+		if (destroyed || view.finishing) return false;
+		if (!resumed) {
 			clearAuthUser();
 			showLoginModal = true;
 			return false;
-		}
-
-		// Tear down any previous subscription before starting a new one
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
 		}
 
 		const reader = createReaderFromParams(
@@ -364,8 +157,6 @@
 			data.readerConfig.middlewareUrl,
 			data.readerConfig.middlewareType
 		);
-
-		readerInstance = reader ?? null;
 
 		if (!reader) {
 			clientLogger.error(
@@ -382,22 +173,7 @@
 
 		readerError = null;
 
-		readerUnsubscribe = reader.startMonitoring((event) => {
-			clientLogger.debug('Event type:', event.type);
-			clientLogger.debug('Item:', event.item);
-
-			if (event.type === 'added') {
-				const actionReady =
-					typeof event.item.stable === 'undefined' ? true : event.item.stable === true;
-				processItem(event.item, actionReady);
-				return;
-			}
-
-			if (event.type === 'stable') {
-				clientLogger.info('Borrow became stable:', event.item.id);
-				processItem(event.item, true);
-			}
-		});
+		workflow.monitor(reader);
 
 		return true;
 	}
@@ -424,12 +200,9 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
 		stopIdleCountdown();
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
-		}
-		readerInstance = null;
+		workflow.dispose();
 	});
 
 	async function handleLoginSuccess() {
@@ -457,16 +230,8 @@
 	}
 
 	function handleDoneClick() {
-		if (showSummaryModal) return;
-
 		stopIdleCountdown();
-
-		// Stop reader monitoring
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
-		}
-		showSummaryModal = true;
+		workflow.finish();
 	}
 
 	function handleSummaryConfirm() {
@@ -555,14 +320,38 @@
 					<div class="text-white">
 						<h1 class="text-4xl font-bold drop-shadow-lg">{m.borrow_label()}</h1>
 						<p class="text-base opacity-90">
-							{m.borrow_description()}{#if data.account}: {data.account.name}{/if}
+							{autoBorrow
+								? m.borrow_description()
+								: m.manual_borrow_description()}{#if data.account}: {data.account.name}{/if}
 						</p>
 					</div>
 				</div>
-				<div class="flex flex-col gap-3 sm:flex-row sm:items-center md:ml-auto">
+				<div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center md:ml-auto">
 					<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={resetIdleCountdown} />
-					<button class="btn shadow-xl btn-accent btn-lg" onclick={handleDoneClick}>
-						<Check />{m.i_am_done()}
+					{#if !autoBorrow}
+						<button
+							type="button"
+							class="btn btn-lg btn-primary"
+							onclick={workflow.borrowAll}
+							disabled={view.busy ||
+								view.finishing ||
+								workflowWarning !== null ||
+								!view.rows.some((item) => item.canBorrow)}
+						>
+							{m.borrow_all()}
+						</button>
+					{/if}
+					<button
+						type="button"
+						class="btn shadow-xl btn-accent btn-lg"
+						onclick={handleDoneClick}
+						disabled={view.finishing}
+					>
+						{#if view.finishing && view.busy}
+							<span class="loading loading-spinner"></span>{m.awaiting_lms_response_message()}
+						{:else}
+							<Check />{m.i_am_done()}
+						{/if}
 					</button>
 				</div>
 			</header>
@@ -570,14 +359,13 @@
 			<div class="mb-8">
 				<div class="card bg-base-100 shadow-2xl">
 					<div class="card-body p-0">
-						<ul class="">
-							<!--<li
-								class="flex flex-row items-center justify-between menu-title px-6 py-4 text-base opacity-70"
-							>
-								<span class="text-lg">{m.items_to_borrow()}</span>
-								<span class="badge badge-lg badge-primary">{processedItems.length}</span>
-							</li>-->
-							{#each processedItems as item (item.rfidData.id)}
+						{#if !autoBorrow}
+							<p class={['px-4 pt-4 text-sm', { 'sr-only': !selectionNotice }]} role="status">
+								{selectionNotice}
+							</p>
+						{/if}
+						<ul>
+							{#each view.rows as item (item.key)}
 								<li
 									class="border-t border-base-200"
 									in:fly={{ y: -10, duration: 160 }}
@@ -593,20 +381,66 @@
 												showBadges={false}
 												showBin={false}
 												showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('borrow')}
-												bind:this={item.component}
-												onMediaItemLoaded={(mediaItem) => handleMediaItemLoaded(item, mediaItem)}
+												lookup={{
+													mediaItem: item.mediaItem,
+													loading: item.lookupPending,
+													error: item.lookupError,
+													reload: () => workflow.reload(item.key)
+												}}
 											/>
 										</div>
 										<div
 											class="ml-0 flex items-center gap-2 md:ml-4 md:max-w-[25%] md:basis-1/4 md:justify-end"
 										>
-											{#if item.status === 'checking' || item.status === 'lending'}
+											{#if !autoBorrow && item.status === 'checking'}
+												{@const title =
+													item.mediaItem?.title || item.rfidData.mediaId || item.rfidData.id}
+												<div class="flex w-full flex-col gap-2">
+													<p class="text-sm" aria-live="polite">
+														{#if item.lookupPending}
+															{m.loading()}…
+														{:else if !item.mediaItem}
+															{item.lookupError ?? m.item_not_found_in_lms_message()}
+														{:else if !item.actionReady}
+															{m.waiting_for_stable_signal_message()}
+														{:else if item.canBorrow}
+															{m.ready_to_borrow()}
+														{/if}
+													</p>
+													<button
+														type="button"
+														class="btn btn-primary"
+														aria-label={m.borrow_title({ title })}
+														onclick={() => workflow.borrowOne(item.key)}
+														disabled={view.busy ||
+															view.finishing ||
+															workflowWarning !== null ||
+															!item.canBorrow}
+													>
+														{m.borrow()}
+													</button>
+													<button
+														type="button"
+														class="btn btn-outline"
+														aria-label={m.remove_title_from_borrow_selection({ title })}
+														onclick={() => removeFromSelection(item.key)}
+														disabled={view.finishing}
+													>
+														{m.remove_from_borrow_selection()}
+													</button>
+												</div>
+											{:else if item.status === 'checking' || item.status === 'lending'}
 												<div
 													class="card w-full border border-base-300 bg-base-100 px-4 py-3 shadow-sm"
 												>
 													<div class="flex items-center gap-3">
 														<span class="loading loading-md loading-spinner text-primary"></span>
-														<span class="text-left text-base">{item.message}</span>
+														<span class="text-left text-base">
+															{item.message ??
+																(item.actionReady
+																	? m.preparing_to_borrow_message()
+																	: m.waiting_for_stable_signal_message())}
+														</span>
 													</div>
 												</div>
 											{:else if item.status === 'success'}
@@ -625,8 +459,10 @@
 																{/if}
 																<button
 																	class="btn mt-2 btn-sm btn-warning"
-																	onclick={() => retryRfidUnsecure(item)}
-																	disabled={item.rfidRetrying}
+																	onclick={() => workflow.retrySecurity(item.key)}
+																	disabled={!item.canRetrySecurity ||
+																		view.finishing ||
+																		(!autoBorrow && view.busy)}
 																>
 																	{#if item.rfidRetrying}
 																		<span class="loading loading-xs loading-spinner"></span>

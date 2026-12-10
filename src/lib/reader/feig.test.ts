@@ -27,6 +27,31 @@ afterEach(() => {
 });
 
 describe('Feig notification stream', () => {
+	it('delivers changes in readiness even when the other tag fields stay the same', () => {
+		const reader = new FeigRFIDReader({ baseUrl: 'http://feig.test', readerName: 'reader1' });
+		const onEvent = vi.fn();
+		reader.startMonitoring(onEvent);
+
+		for (const stable of [true, false, false, true]) {
+			listeners.get('tag')?.(
+				new MessageEvent('tag', {
+					data: JSON.stringify({
+						readerName: 'reader1',
+						eventType: 'TAG_EVENT',
+						tagId: 'tag-1',
+						stable
+					})
+				})
+			);
+		}
+
+		expect(onEvent.mock.calls.map(([event]) => [event.type, event.item.stable])).toEqual([
+			['added', true],
+			['updated', false],
+			['updated', true]
+		]);
+	});
+
 	it('delivers backend tag events with nullable fields and no RSSI', () => {
 		const reader = new FeigRFIDReader({ baseUrl: 'http://feig.test', readerName: 'reader1' });
 		const onEvent = vi.fn();

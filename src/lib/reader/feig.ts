@@ -729,7 +729,8 @@ export class FeigRFIDReader implements RFIDReader {
 				return;
 			}
 
-			if (this.hasChanged(previous, item)) {
+			const readinessChanged = item.stable !== undefined && item.stable !== previous.stable;
+			if (readinessChanged || this.hasChanged(previous, item)) {
 				this.notifyCallbacks({ type: 'updated', item });
 			}
 		} catch (error) {

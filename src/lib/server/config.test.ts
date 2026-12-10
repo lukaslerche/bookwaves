@@ -148,6 +148,15 @@ login:
 		);
 	});
 
+	it.each([
+		['omitted', '', true],
+		['enabled', 'checkout: { auto_borrow: true }', true],
+		['disabled', 'checkout: { auto_borrow: false }', false],
+		['quoted', 'checkout: { auto_borrow: "false" }', true]
+	])('normalizes automatic Borrow when %s', (_label, checkout, expected) => {
+		expect(parseConfigSource(`${MINIMAL}${checkout}`).checkout?.auto_borrow).toBe(expected);
+	});
+
 	it('defaults the checkout idle timeout to 60 seconds', () => {
 		expect(parseConfigSource(MINIMAL).checkout?.idle_timeout_seconds).toBe(60);
 	});

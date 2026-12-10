@@ -200,6 +200,9 @@ global_return_directives:
       always: true
 
 checkout:
+  # Set to false to review detected books and confirm Borrow individually or in bulk.
+  # This does not change automatic Return.
+  # auto_borrow: true
   # Positive whole seconds for checkout page and summary countdowns (default: 60).
   # idle_timeout_seconds: 60
   # Optional image for the checkout list empty state; supports /absolute/path or https:// URL
