@@ -176,9 +176,12 @@
 							<span>Add tags to the pad</span>
 						</div>
 						<div class="grid gap-2">
-							<label class="text-xs tracking-wide text-base-content/60 uppercase" for={poolSelectId}
-								>From pool</label
+							<label
+								class="text-xs tracking-wide text-base-content/60 uppercase"
+								for={poolSelectId}
 							>
+								From pool
+							</label>
 							<div class="flex gap-2">
 								<select
 									id={poolSelectId}
@@ -204,8 +207,10 @@
 						<div class="grid gap-2">
 							<label
 								class="text-xs tracking-wide text-base-content/60 uppercase"
-								for={customIdInputId}>Custom tag</label
+								for={customIdInputId}
 							>
+								Custom tag
+							</label>
 							<div class="flex gap-2">
 								<input
 									id={customIdInputId}
@@ -229,8 +234,10 @@
 						<div class="grid gap-2">
 							<label
 								class="text-xs tracking-wide text-base-content/60 uppercase"
-								for={defaultRssiId}>Default RSSI</label
+								for={defaultRssiId}
 							>
+								Default RSSI
+							</label>
 							<div class="flex items-center gap-3">
 								<input
 									type="range"

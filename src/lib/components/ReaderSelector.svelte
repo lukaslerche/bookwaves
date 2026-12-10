@@ -145,7 +145,9 @@
 			disabled={!currentMiddleware?.readers.length}
 		>
 			{#each visibleReaders as reader (reader.name)}
-				<option value={reader.name} class="mt-1 bg-base-100 text-base-content">{reader.name}</option>
+				<option value={reader.name} class="mt-1 bg-base-100 text-base-content">
+					{reader.name}
+				</option>
 			{:else}
 				<option value="" class="mt-1 bg-base-100 text-base-content">{m.no_readers()}</option>
 			{/each}

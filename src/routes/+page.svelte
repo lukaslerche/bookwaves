@@ -54,8 +54,10 @@
 		<div class="mt-16 text-center text-blue-50/80">
 			<a
 				href="https://github.com/lukaslerche/bookwaves"
-				class="text-sm font-medium hover:text-blue-50">BookWaves @ GitHub</a
+				class="text-sm font-medium hover:text-blue-50"
 			>
+				BookWaves @ GitHub
+			</a>
 		</div>
 	</div>
 </div>

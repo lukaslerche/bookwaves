@@ -267,12 +267,12 @@
 									<span class="label-text-alt text-base-content/60">{loginSecretHelp}</span>
 								</label>
 								<div class="mt-2 flex flex-wrap gap-3">
-									<button class="btn btn-primary" onclick={handleLogin} disabled={!!busyAction}
-										>{m.login()}</button
-									>
-									<button class="btn" onclick={handleLogout} disabled={!!busyAction}
-										>{m.logout()}</button
-									>
+									<button class="btn btn-primary" onclick={handleLogin} disabled={!!busyAction}>
+										{m.login()}
+									</button>
+									<button class="btn" onclick={handleLogout} disabled={!!busyAction}>
+										{m.logout()}
+									</button>
 									{#if loginStatus}
 										<span class="text-sm font-semibold text-success">{loginStatus}</span>
 									{/if}
@@ -281,9 +281,9 @@
 
 							<div class="rounded-lg border border-base-200 bg-base-200/50 p-4">
 								<h3 class="mb-3 text-lg font-semibold">{m.account()}</h3>
-								<button class="btn btn-secondary" onclick={handleAccount} disabled={!!busyAction}
-									>{m.get_account()}</button
-								>
+								<button class="btn btn-secondary" onclick={handleAccount} disabled={!!busyAction}>
+									{m.get_account()}
+								</button>
 								{#if accountResult}
 									<pre
 										class="mt-3 max-h-64 overflow-auto rounded-lg bg-base-300/80 p-3 text-sm">{accountResult}</pre>
@@ -324,15 +324,19 @@
 									</label>
 								</div>
 								<div class="mt-2 flex flex-wrap gap-3">
-									<button class="btn btn-accent" onclick={handleMediaLookup} disabled={!!busyAction}
-										>{m.lookup()}</button
+									<button
+										class="btn btn-accent"
+										onclick={handleMediaLookup}
+										disabled={!!busyAction}
 									>
-									<button class="btn btn-success" onclick={handleLend} disabled={!!busyAction}
-										>{m.borrow()}</button
-									>
-									<button class="btn btn-warning" onclick={handleReturn} disabled={!!busyAction}
-										>{m.return()}</button
-									>
+										{m.lookup()}
+									</button>
+									<button class="btn btn-success" onclick={handleLend} disabled={!!busyAction}>
+										{m.borrow()}
+									</button>
+									<button class="btn btn-warning" onclick={handleReturn} disabled={!!busyAction}>
+										{m.return()}
+									</button>
 								</div>
 								{#if mediaResult}
 									<pre
@@ -353,9 +357,9 @@
 							<div class="rounded-lg border border-base-200 bg-base-200/50 p-4">
 								<h3 class="mb-3 text-lg font-semibold">{m.utilities()}</h3>
 								<div class="flex flex-wrap gap-3">
-									<button class="btn btn-info" onclick={handleTestApi} disabled={!!busyAction}
-										>Test LMS API</button
-									>
+									<button class="btn btn-info" onclick={handleTestApi} disabled={!!busyAction}>
+										Test LMS API
+									</button>
 								</div>
 								{#if testResult}
 									<p class="mt-2 text-sm font-semibold text-success">{testResult}</p>

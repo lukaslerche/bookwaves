@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ReaderSelector from '#lib/components/ReaderSelector.svelte';
@@ -415,7 +416,7 @@
 		{/if}
 
 		<div class="mt-8 flex justify-center">
-			<a href="/" class="btn btn-ghost text-white shadow-xl btn-lg"> ← {m.back()} </a>
+			<a href={resolve(`/`)} class="btn btn-ghost text-white shadow-xl btn-lg"> ← {m.back()} </a>
 		</div>
 	</div>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import LoginModal from '#lib/components/LoginModal.svelte';
 	import type { PageProps } from './$types';
 	import { page } from '$app/state';
@@ -85,7 +86,7 @@
 		stopIdleCountdown();
 		clearAuthUser();
 		logoutUser();
-		goto(`/checkout${queryString}`);
+		goto(resolve(`/checkout${queryString}` as '/checkout' | `/checkout?${string}`));
 	}
 
 	function handleIdleTimeout() {
@@ -201,7 +202,7 @@
 
 			{#if data.account}
 				<div class="mt-6 mb-8">
-					<div role="tablist" class="tabs tabs-lift w-full tabs-lg">
+					<div role="tablist" class="tabs-lift tabs w-full tabs-lg">
 						<label class="tab">
 							<input type="radio" name="account_tabs" checked />
 							<User class="me-2 size-4" />

@@ -313,7 +313,7 @@
 <svelte:document onclick={handleDocumentFocusRecovery} ontouchend={handleDocumentFocusRecovery} />
 
 <div
-	class="modal modal-open"
+	class="modal-open modal"
 	style:place-items={topAlignedModal ? 'start center' : undefined}
 	style:padding-top={topAlignedModal ? '3rem' : undefined}
 >

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import ReturnCart from '#lib/components/ReturnCart.svelte';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
@@ -424,7 +425,7 @@
 	function handleSummaryConfirm() {
 		stopIdleCountdown();
 		clearCheckoutSession();
-		goto(`/checkout${page.url.search}`);
+		goto(resolve(`/checkout${page.url.search}` as '/checkout' | `/checkout?${string}`));
 	}
 
 	function handleIdleTimeout() {
@@ -444,15 +445,15 @@
 		{#if workflowWarning}
 			<div class="mb-6 alert alert-warning shadow-lg">
 				<div>
-					<strong
-						>{readerConfigProblem ? m.reader_misconfigured() : m.configuration_missing()}.</strong
-					>
+					<strong>
+						{readerConfigProblem ? m.reader_misconfigured() : m.configuration_missing()}.
+					</strong>
 					{workflowWarning}
 					{m.contact_staff()}.
 				</div>
 				<a
 					class="btn btn-ghost btn-sm"
-					href="?middleware_id=mock1&reader_id=MockReader1"
+					href={resolve(`?middleware_id=mock1&reader_id=MockReader1`)}
 					onclick={(event) => {
 						event.preventDefault();
 						location.assign('?middleware_id=mock1&reader_id=MockReader1');

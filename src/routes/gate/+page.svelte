@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { AlertTriangle, CheckCircle, Eye, ShieldAlert, Lock } from '@lucide/svelte';
@@ -118,18 +119,18 @@
 		{#if readerWarning}
 			<div class="mb-6 alert alert-warning shadow-lg">
 				<div>
-					<strong
-						>{readerConfigProblem === 'unknown_middleware_type'
+					<strong>
+						{readerConfigProblem === 'unknown_middleware_type'
 							? m.reader_misconfigured()
-							: m.reader_not_configured()}.</strong
-					>
+							: m.reader_not_configured()}.
+					</strong>
 					{readerWarning}
 					{m.contact_staff()}.
 				</div>
 
 				<a
 					class="btn btn-ghost btn-sm"
-					href="?middleware_id=mock1&reader_id=MockReader1"
+					href={resolve(`?middleware_id=mock1&reader_id=MockReader1`)}
 					onclick={(event) => {
 						event.preventDefault();
 						location.assign('?middleware_id=mock1&reader_id=MockReader1');

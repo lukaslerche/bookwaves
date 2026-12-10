@@ -25,7 +25,8 @@
 		style={checkoutIconThemeStyle}
 	>
 		<NavigationCard
-			href="/checkout/borrow{queryString}"
+			href="/checkout/borrow"
+			query={queryString}
 			title={m.borrow_label()}
 			icon={BookDown}
 			iconColorValue="var(--bw-checkout-icon-borrow)"
@@ -33,7 +34,8 @@
 		/>
 
 		<NavigationCard
-			href="/checkout/return{queryString}"
+			href="/checkout/return"
+			query={queryString}
 			title={m.return_label()}
 			icon={BookUp}
 			iconColorValue="var(--bw-checkout-icon-return)"
@@ -41,7 +43,8 @@
 		/>
 
 		<NavigationCard
-			href="/checkout/account{queryString}"
+			href="/checkout/account"
+			query={queryString}
 			title={m.account_label()}
 			icon={User}
 			iconColorValue="var(--bw-checkout-icon-account)"
@@ -49,7 +52,8 @@
 		/>
 
 		<NavigationCard
-			href="/checkout/list{queryString}"
+			href="/checkout/list"
+			query={queryString}
 			title={m.list_label()}
 			icon={BookSearch}
 			iconColorValue="var(--bw-checkout-icon-list)"

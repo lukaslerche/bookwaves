@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import { BookSearch } from '@lucide/svelte';
 	import type { PageProps } from './$types';
@@ -129,7 +130,7 @@
 
 	function handleIdleTimeout() {
 		stopIdleCountdown();
-		goto(`/checkout${queryString}`);
+		goto(resolve(`/checkout${queryString}` as '/checkout' | `/checkout?${string}`));
 	}
 </script>
 
@@ -145,17 +146,17 @@
 		{#if readerWarning}
 			<div class="mb-6 alert alert-warning shadow-lg">
 				<div>
-					<strong
-						>{readerConfigProblem === 'unknown_middleware_type'
+					<strong>
+						{readerConfigProblem === 'unknown_middleware_type'
 							? m.reader_misconfigured()
-							: m.reader_not_configured()}</strong
-					>
+							: m.reader_not_configured()}
+					</strong>
 					{readerWarning}
 					{m.contact_staff()}
 				</div>
 				<a
 					class="btn btn-ghost btn-sm"
-					href="?middleware_id=mock1&reader_id=MockReader1"
+					href={resolve(`?middleware_id=mock1&reader_id=MockReader1`)}
 					onclick={(event) => {
 						event.preventDefault();
 						location.assign('?middleware_id=mock1&reader_id=MockReader1');
@@ -195,7 +196,7 @@
 					<span>{countdownSeconds}s</span>
 				</div>
 				<a
-					href="/checkout{queryString}"
+					href={resolve(`/checkout${queryString}` as '/checkout' | `/checkout?${string}`)}
 					class="btn shadow-xl btn-accent btn-lg"
 					onclick={stopIdleCountdown}
 				>

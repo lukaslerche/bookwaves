@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import type { PageData } from './$types';
 	import { onMount } from 'svelte';
 	import type { RFIDData, RFIDReader } from '#lib/reader/interface.js';
@@ -377,7 +378,7 @@
 		{/if}
 
 		<div class="mt-8 flex justify-center {displayBackButton}">
-			<a href="/" class="btn btn-ghost text-white shadow-xl btn-lg"> ← {m.back()} </a>
+			<a href={resolve(`/`)} class="btn btn-ghost text-white shadow-xl btn-lg"> ← {m.back()} </a>
 		</div>
 	</div>
 	<MockReaderOverlay />

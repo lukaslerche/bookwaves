@@ -49,13 +49,17 @@
 		<button
 			class="btn btn-outline"
 			onclick={() => setLocale('de')}
-			aria-label="Sprache auf Deutsch wechseln">🇩🇪 DE</button
+			aria-label="Sprache auf Deutsch wechseln"
 		>
+			🇩🇪 DE
+		</button>
 		<button
 			class="btn btn-outline"
 			onclick={() => setLocale('en')}
-			aria-label="Switch language to English">🇬🇧 EN</button
+			aria-label="Switch language to English"
 		>
+			🇬🇧 EN
+		</button>
 	</div>
 	{@render children?.()}
 </div>

@@ -1,8 +1,11 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
+	import { resolve } from '$app/paths';
+	import type { RouteId } from '$app/types';
 
 	interface Props {
-		href: string;
+		href: RouteId;
+		query?: string;
 		title: string;
 		description?: string;
 		icon: Component;
@@ -13,6 +16,7 @@
 
 	let {
 		href,
+		query = '',
 		title,
 		description,
 		icon: Icon,
@@ -36,8 +40,10 @@
 	const iconStyle = $derived(iconColorValue ? `color: ${iconColorValue};` : undefined);
 </script>
 
+<!-- The route is resolved before appending the current page's search string. -->
+<!-- eslint-disable svelte/no-navigation-without-resolve -->
 <a
-	{href}
+	href={resolve(href) + query}
 	class="group hover:shadow-3xl card bg-base-100 shadow-2xl transition-all hover:-translate-y-2"
 >
 	<div class="card-body items-center text-center {padding}">
@@ -53,3 +59,4 @@
 		{/if}
 	</div>
 </a>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->
