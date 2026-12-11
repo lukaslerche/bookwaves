@@ -131,6 +131,13 @@ export function createReturnWorkflow(options: Options) {
 			rows.delete(pending.key);
 			pending = undefined;
 		}
+		
+		// Handle explicit departure events - if event.type is 'removed' and there was a previous item
+		if (event.type === 'removed' && previous) {
+			clientLogger.info('Borrow workflow: Item removed from detection area, triggering refresh');
+			publish();
+		}
+
 		if (current) {
 			if (pending) {
 				pending.tag = current.tag;
