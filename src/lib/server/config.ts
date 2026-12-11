@@ -163,6 +163,7 @@ export interface CheckoutConfig {
 	idle_timeout_seconds: number;
 	profiles?: CheckoutProfileConfig[];
 	no_media_found_image?: string;
+    block_blocked_users?: boolean;
 }
 
 export interface ThemeGradientConfig {
@@ -239,6 +240,7 @@ const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	security_sync: 'off',
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
+    block_blocked_users: false,
 	no_media_found_image: undefined
 };
 const DEFAULT_THEME_CONFIG: ThemeConfig = {
@@ -752,6 +754,7 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 		security_sync: security_sync === 'observe' || security_sync === 'sync' ? security_sync : 'off',
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),
+        block_blocked_users: data.checkout?.block_blocked_users,
 		no_media_found_image:
 			validateSource(data.checkout?.no_media_found_image) ??
 			DEFAULT_CHECKOUT_CONFIG.no_media_found_image

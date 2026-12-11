@@ -276,5 +276,6 @@
 	"epc_label": "EPC: {epc}",
 	"barcode_label": "Barcode: {barcode}",
 	"filter_readers": "Filter readers...",
+    "user_blocked": "Account locked",
 	"na": "N/A"
 }
