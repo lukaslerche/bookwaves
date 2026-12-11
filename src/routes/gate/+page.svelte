@@ -139,7 +139,7 @@
 
     <div class="mx-auto max-w-7xl w-full flex flex-1 min-h-0
         {!compact ? 'flex-col' : 'flex-row'}
-        {!compact || detectedItems.length === 0 ? 'justify-center items-center' : 'items-stretch gap-8'}">
+        {!compact || visibleItems.length === 0 ? 'justify-center items-center' : 'items-stretch gap-8'}">
         
         <div class="flex flex-col justify-start w-max
             {compact || detectedItems.length === 0 ? 'items-center text-center justify-center' : 'w-96 shrink-0 justify-center'}">
@@ -171,7 +171,7 @@
             </div>
         </div>
 
-        {#if !compact || detectedItems.length > 0}
+        {#if !compact || visibleItems.length > 0}
             <div class="flex-1 min-w-0 flex flex-col gap-4 min-h-0 justify-center w-full">
                 {#if detectedItems.some((item) => item.secured)}
                     <div class="alert border-4 border-white alert-error text-white shadow-2xl flex items-center shrink-0">
