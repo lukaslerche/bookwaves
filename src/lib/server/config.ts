@@ -159,6 +159,7 @@ export interface CheckoutProfileConfig {
 export interface CheckoutConfig {
 	auto_borrow: boolean;
 	auto_return: boolean;
+	security_sync: 'off' | 'observe' | 'sync';
 	idle_timeout_seconds: number;
 	profiles?: CheckoutProfileConfig[];
 	no_media_found_image?: string;
@@ -235,6 +236,7 @@ export const DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS = 60;
 const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	auto_borrow: true,
 	auto_return: true,
+	security_sync: 'off',
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
 	no_media_found_image: undefined
@@ -736,7 +738,8 @@ function parseCheckoutProfiles(data: LMSConfig): CheckoutProfileConfig[] {
 }
 
 function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
-	const { idle_timeout_seconds = DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS } = data.checkout ?? {};
+	const { idle_timeout_seconds = DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS, security_sync } =
+		data.checkout ?? {};
 	if (!Number.isSafeInteger(idle_timeout_seconds) || idle_timeout_seconds < 1) {
 		throw new Error(
 			'Invalid configuration: checkout.idle_timeout_seconds must be a positive integer'
@@ -746,6 +749,7 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 	return {
 		auto_borrow: data.checkout?.auto_borrow !== false,
 		auto_return: data.checkout?.auto_return !== false,
+		security_sync: security_sync === 'observe' || security_sync === 'sync' ? security_sync : 'off',
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),
 		no_media_found_image:
@@ -960,6 +964,7 @@ login:
 
 checkout:
   # idle_timeout_seconds: 60 # Checkout page and summary countdowns, in seconds
+  # security_sync: off # Book Info: off, observe (read-only), or sync (automatic RFID writes after site validation)
   profiles:
     # The profile id is used via the checkout_profile_id URL param on checkout pages
     - id: terminal1

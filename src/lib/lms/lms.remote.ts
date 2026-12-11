@@ -13,6 +13,7 @@ import { getLms } from '../server/lms/resolve';
 import * as v from 'valibot';
 import { AUTH_COOKIE_NAME, clearAuthCookie, setAuthCookie } from '#lib/server/auth-cookies.js';
 import { logger } from '#lib/server/logger.js';
+import { getConfig } from '#lib/server/config.js';
 
 const lms: LibraryManagementSystem = getLms();
 
@@ -104,8 +105,17 @@ const CheckoutCommandSchema = v.object({
 
 // The checkout context is optional: lookups outside a checkout terminal (the
 // gate and reader pages) simply get no return directive.
-export const getItem = query(CheckoutCommandSchema, async ({ barcode, context }) =>
-	lms.getItem(barcode, context)
+export const getItem = query(
+	v.object({
+		...CheckoutCommandSchema.entries,
+		// Isolate each Book Info request from any cached or still in-flight query.
+		bookInfoLookup: v.optional(v.object({ id: v.number(), includeLoanEvidence: v.boolean() }))
+	}),
+	async ({ barcode, context, bookInfoLookup }) => {
+		const mode = bookInfoLookup && getConfig().checkout?.security_sync;
+		const observation = mode === 'observe' || mode === 'sync' ? bookInfoLookup : undefined;
+		return lms.getItem(barcode, context, observation);
+	}
 );
 
 export const borrowItem = command(

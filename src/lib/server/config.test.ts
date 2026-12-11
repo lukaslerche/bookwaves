@@ -37,6 +37,16 @@ describe('parseConfigSource', () => {
 		expect(config.checkout?.profiles?.length).toBeGreaterThan(0);
 	});
 
+	it.each([
+		['omitted', '', 'off'],
+		['off', 'checkout: { security_sync: off }', 'off'],
+		['observe', 'checkout: { security_sync: observe }', 'observe'],
+		['sync', 'checkout: { security_sync: sync }', 'sync'],
+		['invalid', 'checkout: { security_sync: true }', 'off']
+	])('parses Book Info security mode: %s', (_label, checkout, expected) => {
+		expect(parseConfigSource(`${MINIMAL}${checkout}`).checkout?.security_sync).toBe(expected);
+	});
+
 	it('requires lms.type', () => {
 		expect(() => parseConfigSource('middleware_instances: []')).toThrow('lms.type is required');
 	});

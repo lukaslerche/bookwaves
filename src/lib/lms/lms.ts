@@ -22,6 +22,8 @@ export const MediaItemSchema = v.object({
 	cover: v.optional(v.string()),
 	status: v.optional(v.string()),
 	process_type: v.optional(v.string()),
+	/** Machine-readable ordinary-loan evidence; separate from display status. */
+	loanEvidence: v.optional(v.picklist(['on-loan', 'not-on-loan', 'unknown'])),
 	library: v.optional(v.string()),
 	library_code: v.optional(v.string()),
 	location: v.optional(v.string()),
@@ -119,6 +121,9 @@ export interface CheckoutContext {
 	borrower?: string;
 }*/
 
+/** Metadata for read-only Book Info observations; keep item details out of diagnostics. */
+export type BookInfoObservationLookup = { includeLoanEvidence: boolean };
+
 export interface LibraryManagementSystem {
 	loginUser(user: string, loginSecret?: string): Promise<boolean>;
 	resumeUserSession(user: string): Promise<boolean>;
@@ -139,7 +144,11 @@ export interface LibraryManagementSystem {
 	 * @param barcode The RFID tag identifier
 	 * @returns MediaItem or null if not found
 	 */
-	getItem(barcode: string, context?: CheckoutContext): Promise<MediaItem | null>;
+	getItem(
+		barcode: string,
+		context?: CheckoutContext,
+		observation?: BookInfoObservationLookup
+	): Promise<MediaItem | null>;
 	/**
 	 * Get the fees for a user
 	 * @param userId The user identifier

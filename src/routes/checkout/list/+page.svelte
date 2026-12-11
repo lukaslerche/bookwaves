@@ -1,3 +1,7 @@
+<script module lang="ts">
+	let nextBookInfoLookupId = 0;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
@@ -7,19 +11,32 @@
 	import { fly, fade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import { createReaderFromParams, getReaderConfigProblem } from '#lib/stores/reader-selection.js';
-	import type { RFIDData } from '#lib/reader/interface.js';
+	import { getItem } from '#lib/lms/lms.remote.js';
+	import { monitorBookInfo, type BookInfoRow } from './book-info-observation.js';
 	import { page } from '$app/state';
 	import { clientLogger } from '#lib/client/logger.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 	import IdleCountdownWarning from '#lib/components/IdleCountdownWarning.svelte';
 	import placeBooksDefaultImage from '#lib/assets/place_book.png';
 
 	let { data }: PageProps = $props();
 	const idleTimeoutSeconds = untrack(() => data.checkoutConfig.idleTimeoutSeconds);
-	let detectedItems: Array<RFIDData> = $state([]);
-	let readerUnsubscribe: (() => void) | null = null;
+	let rows: BookInfoRow[] = $state.raw([]);
+	const mode = $derived(data.checkoutConfig.securitySync);
+	const securityMessages = {
+		checking: m.book_info_security_checking,
+		match: m.book_info_security_match,
+		mismatch: m.book_info_security_mismatch,
+		unknown: m.book_info_security_unknown,
+		syncing: m.book_info_security_syncing,
+		synced: m.book_info_security_synced,
+		'not-ready': m.book_info_security_not_ready,
+		rejected: m.book_info_security_rejected,
+		failed: m.book_info_security_failed,
+		unconfirmed: m.book_info_security_unconfirmed
+	};
 	let countdownSeconds = $state<number | undefined>(undefined);
 	const missingReaderParams = $derived(
 		!data.readerConfig.middlewareId || !data.readerConfig.readerId
@@ -58,10 +75,6 @@
 		}
 	});
 
-	function startIdleCountdown() {
-		idleCountdown.start();
-	}
-
 	function resetIdleCountdown(event?: Event) {
 		idleCountdown.reset(event);
 	}
@@ -71,17 +84,47 @@
 		countdownSeconds = undefined;
 	}
 
-	onMount(async () => {
-		clientLogger.debug('Page data:', data);
-		startIdleCountdown();
+	let monitoring: ReturnType<typeof monitorBookInfo> | undefined;
+	let monitoringKey: string | undefined;
+	let monitoringProfile: string | undefined;
 
-		// Create a reader instance from URL params or localStorage
-		const reader = createReaderFromParams(
-			data.readerConfig.middlewareId,
-			data.readerConfig.readerId,
-			data.readerConfig.middlewareUrl,
-			data.readerConfig.middlewareType
-		);
+	onMount(() => {
+		idleCountdown.start();
+		if (mode === 'off') monitorReader();
+	});
+	onDestroy(() => {
+		stopIdleCountdown();
+		monitoring?.stop();
+	});
+
+	// Keep off mount-only, but rebind or disarm live evidence on an in-place navigation.
+	let monitoringMode: typeof mode | undefined;
+	afterNavigate(() => {
+		if (mode !== 'off' || (monitoringMode && monitoringMode !== 'off')) monitorReader();
+	});
+
+	function bindingKey() {
+		return JSON.stringify([data.readerConfig, mode, data.lmsType]);
+	}
+
+	function monitorReader() {
+		const { middlewareId, readerId, middlewareUrl, middlewareType } = data.readerConfig;
+		const profile = checkoutContext?.checkoutProfileId;
+		const key = bindingKey();
+		if (monitoringKey === key) {
+			if (monitoringProfile !== profile) {
+				monitoringProfile = profile;
+				monitoring?.refresh();
+			}
+			return;
+		}
+		monitoringKey = key;
+		monitoringProfile = profile;
+		monitoringMode = mode;
+		monitoring?.stop();
+		monitoring = undefined;
+		rows = [];
+		const reader = createReaderFromParams(middlewareId, readerId, middlewareUrl, middlewareType);
 
 		if (!reader) {
 			clientLogger.error(
@@ -98,37 +141,23 @@
 
 		readerError = null;
 
-		// Set up a callback to handle RFID events
-		readerUnsubscribe = reader.startMonitoring((event) => {
-			clientLogger.debug('Event type:', event.type);
-			clientLogger.debug('Item:', event.item);
-
-			switch (event.type) {
-				case 'added':
-					clientLogger.info('New item detected:', event.item.id);
-					detectedItems = [event.item, ...detectedItems.filter((i) => i.id !== event.item.id)];
-					break;
-				case 'removed':
-					clientLogger.info('Item removed:', event.item.id);
-					detectedItems = detectedItems.filter((i) => i.id !== event.item.id);
-					break;
-				case 'updated':
-				case 'stable':
-				case 'unstable':
-					clientLogger.info('Item updated:', event.item.id);
-					detectedItems = detectedItems.map((i) => (i.id === event.item.id ? event.item : i));
-					break;
-			}
+		monitoring = monitorBookInfo({
+			reader,
+			mode,
+			origin: { middlewareId, readerId, middlewareType: middlewareType?.toLowerCase() },
+			alma: data.lmsType === 'alma',
+			lookup: (barcode, includeLoanEvidence) =>
+				getItem({
+					barcode,
+					context: checkoutContext,
+					bookInfoLookup: { id: ++nextBookInfoLookupId, includeLoanEvidence }
+				}),
+			onChange: (value) => (rows = value),
+			onDiscrepancy: (entry) => clientLogger.warn('Book Info RFID security discrepancy', entry),
+			isCurrent: () =>
+				bindingKey() === key && monitoringProfile === checkoutContext?.checkoutProfileId
 		});
-	});
-
-	onDestroy(() => {
-		stopIdleCountdown();
-		if (readerUnsubscribe) {
-			readerUnsubscribe();
-			readerUnsubscribe = null;
-		}
-	});
+	}
 
 	function handleIdleTimeout() {
 		stopIdleCountdown();
@@ -198,7 +227,7 @@
 					<!--<li class="menu-title px-6 py-4 text-base opacity-70">
 						<span class="text-lg">{m.on_device()}</span>
 					</li>-->
-					{#each detectedItems as item (item.id)}
+					{#each rows as { key, item, lookup, securityStatus } (key)}
 						<li
 							class="border-t border-base-200"
 							in:fly={{ y: -10, duration: 160 }}
@@ -208,11 +237,28 @@
 							<div class="p-4 hover:bg-base-200">
 								<RFIDItem
 									{item}
+									{lookup}
 									showBadges={false}
 									showLoanStatus
 									showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('list')}
 									{checkoutContext}
 								/>
+								{#if securityStatus}
+									<p
+										role="status"
+										class="mt-2 text-sm {[
+											'mismatch',
+											'not-ready',
+											'rejected',
+											'failed',
+											'unconfirmed'
+										].includes(securityStatus)
+											? 'rounded-box bg-warning px-3 py-1 font-semibold text-warning-content'
+											: 'text-base-content/80'}"
+									>
+										{securityMessages[securityStatus]()}
+									</p>
+								{/if}
 							</div>
 						</li>
 					{:else}

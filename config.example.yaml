@@ -206,6 +206,10 @@ checkout:
   # Set to false to review detected books and confirm Return individually or in bulk.
   # This does not change automatic Borrow.
   # auto_return: true
+  # Book Info RFID security: off (default), observe (read-only), or sync (automatic RFID writes).
+  # Use only with Alma and a site-validated BookWaves Feig UHF reader/tag combination.
+  # Validate the target kiosk, live Alma and actual tags before enabling sync. Start with observe.
+  # security_sync: off
   # Positive whole seconds for checkout page and summary countdowns (default: 60).
   # idle_timeout_seconds: 60
   # Optional image for the checkout list empty state; supports /absolute/path or https:// URL

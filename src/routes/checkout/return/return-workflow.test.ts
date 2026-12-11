@@ -403,25 +403,24 @@ describe('manual Return', () => {
 	});
 
 	it.each([true, false])(
-		'shows no cart for a bare successful return and does not wait for display refresh (auto=%s)',
+		'keeps the item metadata visible after a bare successful Return without another lookup (auto=%s)',
 		async (auto) => {
 			const desk = kiosk(auto);
 			desk.submit.mockResolvedValueOnce({ ok: true });
-			const refresh = deferred<MediaItem>();
-			desk.lookup.mockResolvedValueOnce(media('book')).mockReturnValueOnce(refresh.promise);
 			desk.emit('added');
 			await settle();
 			if (!auto) await desk.workflow.returnAll();
+			expect(desk.view.rows[0]).toMatchObject({
+				status: 'success',
+				directive: null,
+				lookup: { loading: false, mediaItem: media('book') }
+			});
 			desk.workflow.finish();
-			expect(desk.lookup.mock.calls).toEqual([
-				['book', terminal, false],
-				['book', terminal, true]
-			]);
+			expect(desk.lookup.mock.calls).toEqual([['book', terminal, false]]);
 			expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
 			expect(desk.secure.mock.calls).toEqual([['tag-book']]);
 			expect(desk.done).toHaveBeenCalledOnce();
 			expect(desk.outcomes.get('book')).toMatchObject({ status: 'success', directive: null });
-			refresh.resolve(media('book'));
 		}
 	);
 

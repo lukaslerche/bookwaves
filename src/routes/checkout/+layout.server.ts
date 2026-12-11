@@ -25,6 +25,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	let noMediaFoundImageUrl: string | null = null;
 	let autoBorrow = true;
 	let autoReturn = true;
+	let securitySync: NonNullable<LMSConfig['checkout']>['security_sync'] = 'off';
 	let idleTimeoutSeconds: number | undefined;
 	let hideShelfmarkOn: LMSConfig['hide_shelfmark_on'] = [];
 	let suppressIdentifierKeyboard = false;
@@ -37,6 +38,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		idleTimeoutSeconds = config.checkout?.idle_timeout_seconds;
 		autoBorrow = config.checkout?.auto_borrow ?? true;
 		autoReturn = config.checkout?.auto_return ?? true;
+		securitySync = config.checkout?.security_sync ?? 'off';
 		hideShelfmarkOn = config.hide_shelfmark_on;
 		suppressIdentifierKeyboard = config.login?.suppress_identifier_keyboard ?? false;
 		loginIdleTimeoutSeconds = config.login?.idle_timeout_seconds;
@@ -76,6 +78,7 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		checkoutConfig: {
 			autoBorrow,
 			autoReturn,
+			securitySync,
 			idleTimeoutSeconds: idleTimeoutSeconds ?? DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 			noMediaFoundImageUrl,
 			hideShelfmarkOn

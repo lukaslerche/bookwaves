@@ -337,8 +337,6 @@ export function createReturnWorkflow(options: Options) {
 			},
 			tag
 		);
-		// The card refresh must not hold up the RFID operation or the recorded result.
-		reload(row.key);
 	}
 
 	async function secure(selected: ReturnReader, epc: string) {

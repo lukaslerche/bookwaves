@@ -197,7 +197,7 @@ export class FeigRFIDReader implements RFIDReader {
 	private readerName: string;
 	private monitoringInterval?: NodeJS.Timeout;
 	private eventSource?: EventSource;
-	private callbacks: Set<RFIDEventCallback> = new Set();
+	private callbacks = new Map<RFIDEventCallback, (() => void) | undefined>();
 	private lastKnownItems: Map<string, RFIDData> = new Map();
 
 	constructor(config: FeigReaderConfig) {
@@ -230,9 +230,9 @@ export class FeigRFIDReader implements RFIDReader {
 		}
 	}
 
-	startMonitoring(callback: RFIDEventCallback): () => void {
+	startMonitoring(callback: RFIDEventCallback, onUnavailable?: () => void): () => void {
 		const hadSubscribers = this.callbacks.size > 0;
-		this.callbacks.add(callback);
+		this.callbacks.set(callback, onUnavailable);
 
 		if (!hadSubscribers) {
 			this.startSseMonitoring();
@@ -317,6 +317,57 @@ export class FeigRFIDReader implements RFIDReader {
 				message: error instanceof Error ? error.message : 'Unknown error'
 			};
 		}
+	}
+
+	/** Checkout writes must not fall back to host mode or use a disconnected listener. */
+	async isNotificationReady(): Promise<boolean> {
+		const source = this.eventSource;
+		if (!source || source.readyState !== EventSource.OPEN) return false;
+		try {
+			const response = await fetch(`${this.baseUrl}/notification/status`, {
+				cache: 'no-store',
+				redirect: 'error'
+			});
+			if (!response.ok) return false;
+			const result = await response.json();
+			return (
+				this.eventSource === source &&
+				source.readyState === EventSource.OPEN &&
+				result?.success === true &&
+				Array.isArray(result.sessions) &&
+				result.sessions.some(
+					(session: { readerName?: string; isConnected?: boolean } | null) =>
+						session?.readerName === this.readerName && session.isConnected === true
+				)
+			);
+		} catch {
+			return false;
+		}
+	}
+
+	/** The middleware checks recent write eligibility for this EPC before touching the tag. */
+	async writeNotificationSecurity(epc: string, secured: boolean) {
+		if (!this.eventSource || this.eventSource.readyState !== EventSource.OPEN)
+			return { success: false };
+		const action = secured ? 'secure' : 'unsecure';
+		const response = await fetch(
+			`${this.baseUrl}/notification/${action}/${encodeURIComponent(this.readerName)}?${tagIdQuery(epc)}`,
+			{ method: 'POST', redirect: 'error' }
+		);
+		// A gateway error or incomplete response doesn't establish that the reader rejected the write.
+		if (response.status >= 500) return { success: undefined };
+		const result = await response.json().catch(() => undefined);
+		return {
+			success:
+				result?.success === false
+					? false
+					: response.ok && result?.success === true
+						? true
+						: undefined,
+			epc: typeof result?.epc === 'string' ? result.epc : undefined,
+			tagType: typeof result?.tagType === 'string' ? result.tagType : undefined,
+			secured: typeof result?.secured === 'boolean' ? result.secured : undefined
+		};
 	}
 
 	async read(epc: string): Promise<RFIDData | null> {
@@ -655,6 +706,7 @@ export class FeigRFIDReader implements RFIDReader {
 		});
 
 		source.addEventListener('error', (event) => {
+			this.invalidatePresence();
 			clientLogger.warn('Feig notification stream error', {
 				readerName: this.readerName,
 				readyState: source.readyState,
@@ -668,14 +720,29 @@ export class FeigRFIDReader implements RFIDReader {
 			return;
 		}
 
-		this.monitoringInterval = setInterval(async () => {
+		let polling = false;
+		const interval = setInterval(async () => {
+			if (polling) return;
+			polling = true;
 			try {
 				const currentItems = await this.inventory();
-				this.detectChanges(currentItems);
+				if (this.monitoringInterval === interval) this.detectChanges(currentItems);
 			} catch (error) {
+				if (this.monitoringInterval !== interval) return;
+				this.invalidatePresence();
 				clientLogger.error('Monitoring error:', error);
+			} finally {
+				polling = false;
 			}
 		}, 2000);
+		this.monitoringInterval = interval;
+	}
+
+	private invalidatePresence() {
+		const observers = [...this.callbacks.values()].filter((notify) => notify !== undefined);
+		if (!observers.length) return;
+		this.lastKnownItems.clear();
+		for (const notify of observers) notify();
 	}
 
 	private stopAllMonitoringTransports(): void {
@@ -707,6 +774,7 @@ export class FeigRFIDReader implements RFIDReader {
 				return;
 			}
 
+			if (parsed.output.readerName && parsed.output.readerName !== this.readerName) return;
 			const item = this.convertNotificationToRFIDData(parsed.output);
 			const previous = this.lastKnownItems.get(item.id);
 			const mappedType = this.mapNotificationEventType(sseType, parsed.output.eventType);
@@ -781,6 +849,7 @@ export class FeigRFIDReader implements RFIDReader {
 			rssi: this.calculateAverageRssi(antennaRssi),
 			timestamp,
 			secured: event.secured ?? previous?.secured,
+			rawSecured: event.mediaId && event.tagType ? (event.secured ?? undefined) : undefined,
 			antennaRssi,
 			stable: event.stable ?? undefined,
 			seenCount: event.seenCount ?? undefined,
@@ -813,6 +882,7 @@ export class FeigRFIDReader implements RFIDReader {
 			rssi: this.calculateAverageRssi(tag.rssiValues),
 			timestamp: new Date(),
 			secured: tag.secured,
+			rawSecured: tag.secured,
 			antennaRssi: tag.rssiValues?.map((rssi) => ({
 				antennaNumber: rssi.antennaNumber,
 				rssi: rssi.rssi
@@ -863,6 +933,8 @@ export class FeigRFIDReader implements RFIDReader {
 	private hasChanged(previous: RFIDData, current: RFIDData): boolean {
 		return (
 			previous.secured !== current.secured ||
+			previous.rawSecured !== current.rawSecured ||
+			previous.tagType !== current.tagType ||
 			previous.data !== current.data ||
 			Math.abs((previous.rssi || 0) - (current.rssi || 0)) > 5
 		);
@@ -872,7 +944,7 @@ export class FeigRFIDReader implements RFIDReader {
 		type: 'added' | 'removed' | 'updated' | 'stable' | 'unstable';
 		item: RFIDData;
 	}): void {
-		this.callbacks.forEach((callback) => callback(event));
+		for (const callback of this.callbacks.keys()) callback(event);
 	}
 }
 

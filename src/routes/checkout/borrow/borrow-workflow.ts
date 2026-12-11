@@ -315,8 +315,6 @@ export function createBorrowWorkflow(options: Options) {
 				? await unsecure(selectedReader, current.id)
 				: m.rfid_security_update_warning({ error: m.reader_error_tag_not_detected() });
 		record(row, { status: 'success', mediaItem: result.item ?? media, message, rfidWarning }, tag);
-		// Display refresh is not part of the loan or its RFID operation.
-		reload(row.key);
 	}
 
 	function record(row: Row, result: Omit<Outcome, 'rfidData' | 'timestamp'>, tag = row.rfidData) {

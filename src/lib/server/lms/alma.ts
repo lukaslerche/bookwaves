@@ -1,4 +1,5 @@
 import type {
+	BookInfoObservationLookup,
 	CheckoutContext,
 	LmsFee,
 	LmsPickup,
@@ -94,6 +95,8 @@ export const ItemSchema = v.object({
 	}),
 	item_data: v.object({
 		pid: v.string(),
+		barcode: v.optional(v.unknown()),
+		due_date: v.optional(v.unknown()),
 		library: v.object({
 			value: v.string(),
 			desc: v.string()
@@ -115,6 +118,34 @@ export const ItemSchema = v.object({
 		alternative_call_number: v.optional(v.string())
 	})
 });
+
+/** Alma v1 item retrieval with expand=due_date. Status codes only constrain eligibility. */
+function ordinaryLoanEvidence(
+	item: v.InferOutput<typeof ItemSchema>['item_data'],
+	barcode: string
+): NonNullable<MediaItem['loanEvidence']> {
+	if (item.barcode !== barcode) return 'unknown';
+	const due = item.due_date;
+	const process = item.process_type?.value;
+	const noProcess = item.process_type === undefined || process === '';
+	// Alma can omit due_date even on an expanded lookup for a returned item.
+	if (due === '' || due === undefined)
+		return noProcess && item.base_status.value === '1' ? 'not-on-loan' : 'unknown';
+	if (item.base_status.value !== '0' || (!noProcess && process !== 'LOAN')) return 'unknown';
+	if (
+		typeof due !== 'string' ||
+		!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(due) ||
+		!Number.isFinite(Date.parse(due)) ||
+		Number(due.slice(11, 13)) > 23 ||
+		Number(due.slice(14, 16)) > 59 ||
+		Number(due.slice(17, 19)) > 59
+	)
+		return 'unknown';
+	const year = Number(due.slice(0, 4));
+	const month = Number(due.slice(5, 7));
+	const day = Number(due.slice(8, 10));
+	return day >= 1 && day <= new Date(Date.UTC(year, month, 0)).getUTCDate() ? 'on-loan' : 'unknown';
+}
 
 const ValueDescLinkSchema = v.object({
 	value: v.string(),
@@ -450,11 +481,10 @@ export class AlmaLMS implements LibraryManagementSystem {
 	 * Fields are left unset when the call fails, so a network problem never reads
 	 * as "nobody wants this book".
 	 */
-	private async fetchRequestFacts(ids: {
-		mmsId: string;
-		holdingId: string;
-		itemId: string;
-	}): Promise<RequestFacts> {
+	private async fetchRequestFacts(
+		ids: { mmsId: string; holdingId: string; itemId: string },
+		redactDetails = false
+	): Promise<RequestFacts> {
 		let res: Response;
 		try {
 			res = await fetch(
@@ -464,7 +494,10 @@ export class AlmaLMS implements LibraryManagementSystem {
 					this.params.toString()
 			);
 		} catch (error) {
-			logger.warn({ err: error }, 'Network error fetching item requests; routing without them');
+			logger.warn(
+				redactDetails ? {} : { err: error },
+				'Network error fetching item requests; routing without them'
+			);
 			return {};
 		}
 
@@ -477,15 +510,18 @@ export class AlmaLMS implements LibraryManagementSystem {
 		try {
 			parsedBody = await res.json();
 		} catch (error) {
-			logger.warn({ err: error }, 'Failed to parse item requests; routing without them');
+			logger.warn(
+				redactDetails ? {} : { err: error },
+				'Failed to parse item requests; routing without them'
+			);
 			return {};
 		}
 
-		logger.trace({ requests: parsedBody }, 'Raw item requests response');
+		if (!redactDetails) logger.trace({ requests: parsedBody }, 'Raw item requests response');
 		const parsed = v.safeParse(ItemRequestsSchema, parsedBody);
 		if (!parsed.success) {
 			logger.warn(
-				{ issues: parsed.issues },
+				redactDetails ? {} : { issues: parsed.issues },
 				'Unexpected item requests shape; routing without them'
 			);
 			return {};
@@ -1280,12 +1316,17 @@ export class AlmaLMS implements LibraryManagementSystem {
 		return true;
 	}
 
-	async getItem(barcode: string, context?: CheckoutContext): Promise<MediaItem | null> {
+	async getItem(
+		barcode: string,
+		context?: CheckoutContext,
+		observation?: BookInfoObservationLookup
+	): Promise<MediaItem | null> {
 		// Always fetch fresh data (do not return cached value here)
+		const expansion = observation?.includeLoanEvidence ? '&expand=due_date' : '';
 		let res: Response;
 		try {
 			res = await fetch(
-				`${this.apiUrl}items?item_barcode=${encodeURIComponent(barcode)}&` + this.params.toString()
+				`${this.apiUrl}items?item_barcode=${encodeURIComponent(barcode)}&${this.params}${expansion}`
 			);
 		} catch {
 			throw new Error('Network error while fetching item');
@@ -1293,12 +1334,15 @@ export class AlmaLMS implements LibraryManagementSystem {
 		//console.log('AlmaLMS.item() called with barcode:', barcode);
 
 		if (!res.ok) {
-			logger.error({ barcode, status: res.status }, 'Failed to fetch item from Alma');
+			logger.error(
+				observation ? { status: res.status } : { barcode, status: res.status },
+				'Failed to fetch item from Alma'
+			);
 			throw new Error('Error fetching item: ' + res.statusText);
 		}
 
 		const itemData = await res.json();
-		logger.trace({ itemData }, 'Raw item response');
+		if (!observation) logger.trace({ itemData }, 'Raw item response');
 		const parsedItemData = v.safeParse(ItemSchema, itemData);
 		if (!parsedItemData.success) {
 			throw new Error('Invalid item data format');
@@ -1311,8 +1355,12 @@ export class AlmaLMS implements LibraryManagementSystem {
 		// Buchinfo has to name the same cart the return will, so it needs the same
 		// inputs -- including the requests call when a rule routes on one.
 		const desk = this.resolveDeskForDirective(context);
-		const requests = this.directivesNeedRequestData(desk) ? await this.fetchRequestFacts(ids) : {};
+		const requests = this.directivesNeedRequestData(desk)
+			? await this.fetchRequestFacts(ids, Boolean(observation))
+			: {};
 		const result = this.mapItemToMediaItem(parsedItemData.output, barcode, desk, requests);
+		if (observation?.includeLoanEvidence)
+			result.loanEvidence = ordinaryLoanEvidence(parsedItemData.output.item_data, barcode);
 		this.setCachedItem(barcode, {
 			mmsId: parsedItemData.output.bib_data.mms_id,
 			holdingId: parsedItemData.output.holding_data.holding_id,

@@ -7,8 +7,10 @@ export interface RFIDData {
 	rssi?: number;
 	/** Timestamp when item was detected */
 	timestamp: Date;
-	/** Security/EAS state of the tag */
+	/** Security/EAS state of the tag, possibly carried forward for display. */
 	secured?: boolean;
+	/** Security bit reported together with this tag's format and decoded media ID. */
+	rawSecured?: boolean;
 	/** Tag type (e.g., DE290, DE6, etc.) */
 	tagType?: string;
 	/** Media ID extracted from tag */
@@ -108,9 +110,10 @@ export interface RFIDReader {
 	/**
 	 * Start monitoring for items with live updates via callback
 	 * @param callback Function called when items are added/removed/updated
+	 * @param onUnavailable When supported, signals that the transport can no longer vouch for presence
 	 * @returns Unsubscribe function
 	 */
-	startMonitoring(callback: RFIDEventCallback): () => void;
+	startMonitoring(callback: RFIDEventCallback, onUnavailable?: () => void): () => void;
 
 	/**
 	 * Stop monitoring (if not using callback-based approach)

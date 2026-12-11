@@ -431,23 +431,21 @@ describe('manual Borrow', () => {
 });
 
 it.each([true, false])(
-	'finishes the loan and RFID security update even if display refresh is stalled (auto=%s)',
+	'keeps the item metadata visible after a successful Borrow without another lookup (auto=%s)',
 	async (auto) => {
 		const terminal = kiosk(auto);
-		const refresh = deferred<MediaItem>();
-		terminal.lookup.mockResolvedValueOnce(book('101')).mockReturnValueOnce(refresh.promise);
 		terminal.emit('added', '101');
 		await settle();
 		if (!auto) await terminal.workflow.borrowOne(terminal.row('101').key);
+		expect(terminal.row('101')).toMatchObject({
+			status: 'success',
+			lookup: { loading: false, mediaItem: book('101') }
+		});
 		terminal.workflow.finish();
-		expect(terminal.lookup.mock.calls).toEqual([
-			['101', false],
-			['101', true]
-		]);
+		expect(terminal.lookup.mock.calls).toEqual([['101', false]]);
 		expect(terminal.borrow.mock.calls).toEqual([['101']]);
 		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
 		expect(terminal.showSummary.mock.results[0].value).toMatchObject([{ status: 'success' }]);
-		refresh.resolve(book('101'));
 	}
 );
 
