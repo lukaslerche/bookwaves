@@ -5,18 +5,22 @@ import type { RFIDData, RFIDEvent, RFIDReader } from '#lib/reader/interface.js';
 import { formatReaderOperationError } from '#lib/reader/operation-error-messages.js';
 import { classifyReaderOperationError } from '#lib/reader/operation-errors.js';
 import { getItemIdentity, type SessionItem } from '#lib/stores/checkout-session.js';
+import {
+	checkoutIdentifier,
+	createReaderPresentations,
+	type Presentation
+} from '../reader-presentations.js';
 
 type ReturnReader = Pick<RFIDReader, 'startMonitoring' | 'secure'>;
 type TerminalContext = Pick<CheckoutContext, 'checkoutProfileId'>;
 type Outcome = SessionItem & { status: 'success' | 'failed' };
 type Lookup = { loading: boolean; mediaItem: MediaItem | null; error?: string };
-type Presence = { tag: RFIDData; ready: boolean; excludedBarcode?: string };
 type Row = {
 	key: number;
 	tag: RFIDData;
 	context?: TerminalContext;
 	lookup: Lookup;
-	presence?: Presence;
+	presentation?: Presentation;
 	autoReady?: boolean;
 	returning?: boolean;
 	blocked?: string;
@@ -50,7 +54,6 @@ type Options = {
 	onDone: () => void;
 };
 
-const barcodeOf = (tag: RFIDData) => tag.mediaId || tag.id;
 const localized = (key?: string) =>
 	key ? (m as unknown as Record<string, () => string>)[key]?.() : undefined;
 const reviewing = (row: Row) => !row.outcome && !row.returning && !row.blocked;
@@ -58,7 +61,7 @@ const reviewing = (row: Row) => !row.outcome && !row.returning && !row.blocked;
 export function createReturnWorkflow(options: Options) {
 	const manual = options.autoReturn === false;
 	const rows = new Map<number, Row>();
-	const present = new Map<string, Presence>();
+	const presentations = createReaderPresentations();
 	let nextKey = 0;
 	let reader: ReturnReader | undefined;
 	let stop: (() => void) | undefined;
@@ -99,7 +102,7 @@ export function createReturnWorkflow(options: Options) {
 		if (manual) {
 			if (row.lookup.loading) return m.preparing_to_return_message();
 			if (!row.lookup.mediaItem) return row.lookup.error ?? m.item_not_found_in_lms_message();
-			if (row.presence?.ready) return m.ready_to_return();
+			if (row.presentation?.ready) return m.ready_to_return();
 		}
 		return row.autoReady ? m.preparing_to_return_message() : m.waiting_for_stable_signal_message();
 	}
@@ -109,10 +112,8 @@ export function createReturnWorkflow(options: Options) {
 		reader = nextReader;
 		stop = nextReader.startMonitoring((event) => {
 			if (closed) return;
-			// Readers may mutate and re-emit the same tag object. Keep our own observation.
-			const observation = { type: event.type, item: { ...event.item } };
-			if (manual) observeManual(observation);
-			else observeAutomatic(observation);
+			if (manual) observeManual(event);
+			else observeAutomatic({ type: event.type, item: { ...event.item } });
 		});
 		publish();
 	}
@@ -132,59 +133,28 @@ export function createReturnWorkflow(options: Options) {
 		publish();
 	}
 
-	function observeManual({ type, item }: RFIDEvent) {
-		const previous = present.get(item.id);
+	function observeManual(event: RFIDEvent) {
+		const change = presentations.observe(event);
+		if (!change) return;
+		const { previous, current } = change;
 		const row =
-			previous && orderedRows().find((row) => row.presence === previous && reviewing(row));
-		if (type === 'removed') {
-			present.delete(item.id);
-			if (row) rows.delete(row.key);
-			publish();
-			return;
-		}
-		if (!previous && type !== 'added' && type !== 'stable') return;
-
-		const barcode = barcodeOf(item);
-		const sameIdentity = previous && barcodeOf(previous.tag) === barcode;
-		const ready =
-			type === 'stable' ||
-			(type !== 'unstable' && (item.stable ?? (sameIdentity ? previous.ready : type === 'added')));
-		// Mutate the same presence only while both EPC and barcode still match.
-		const presence = sameIdentity
-			? previous
-			: { tag: item, ready, excludedBarcode: previous?.excludedBarcode };
-		presence.tag = item;
-		presence.ready = ready;
-		present.set(item.id, presence);
-		if ([...present.values()].some((tag) => tag.excludedBarcode === barcode))
-			presence.excludedBarcode ??= barcode;
-
-		if (row && (!sameIdentity || presence.excludedBarcode)) rows.delete(row.key);
-		if (!presence.excludedBarcode) {
-			if (row && sameIdentity) row.tag = item;
-			else if (!finishing && !attempted(barcode)) addRow(item, { presence });
+			previous && orderedRows().find((row) => row.presentation === previous && reviewing(row));
+		if (row && previous !== current) rows.delete(row.key);
+		if (current) {
+			if (row && previous === current) row.tag = current.tag;
+			else if (!finishing && !attempted(checkoutIdentifier(current.tag)))
+				addRow(current.tag, { presentation: current });
 		}
 		publish();
 	}
 
-	function readyTag(presence?: Presence) {
-		if (presence?.ready && present.get(presence.tag.id) === presence) return presence.tag;
-	}
-
 	function retryTag(row: Row) {
-		const tag = row.outcome?.rfidData ?? row.tag;
-		if (!manual) return row.tag;
-		const current = present.get(tag.id);
-		if (current) return barcodeOf(current.tag) === barcodeOf(tag) ? readyTag(current) : undefined;
-		if (!tag.mediaId) return;
-		// Some security changes also change the EPC; only retry on a unique decoded match.
-		const matches = [...present.values()].filter((entry) => entry.tag.mediaId === tag.mediaId);
-		if (matches.length === 1) return readyTag(matches[0]);
+		return manual ? presentations.retryTag(row.outcome?.rfidData ?? row.tag) : row.tag;
 	}
 
 	function attempted(barcode: string) {
 		return orderedRows().some(
-			(row) => !reviewing(row) && barcodeOf(row.outcome?.rfidData ?? row.tag) === barcode
+			(row) => !reviewing(row) && checkoutIdentifier(row.outcome?.rfidData ?? row.tag) === barcode
 		);
 	}
 
@@ -197,26 +167,24 @@ export function createReturnWorkflow(options: Options) {
 			reviewing(row) &&
 			!row.lookup.loading &&
 			row.lookup.mediaItem &&
-			readyTag(row.presence) &&
+			presentations.readyTag(row.presentation) &&
 			sameTerminal(row) &&
 			!options.getWarning() &&
-			!attempted(barcodeOf(row.tag))
+			!attempted(checkoutIdentifier(row.tag))
 		);
 	}
 
 	function clearReviewRows(barcode: string) {
 		for (const row of rows.values()) {
-			if (reviewing(row) && barcodeOf(row.tag) === barcode) rows.delete(row.key);
+			if (reviewing(row) && checkoutIdentifier(row.tag) === barcode) rows.delete(row.key);
 		}
 	}
 
 	function remove(key: number) {
 		const row = rows.get(key);
 		if (!manual || closed || finishing || !row || !reviewing(row)) return false;
-		const barcode = barcodeOf(row.tag);
-		for (const presence of present.values()) {
-			if (barcodeOf(presence.tag) === barcode) presence.excludedBarcode = barcode;
-		}
+		const barcode = checkoutIdentifier(row.tag);
+		presentations.exclude(barcode);
 		clearReviewRows(barcode);
 		publish();
 		return true;
@@ -247,7 +215,7 @@ export function createReturnWorkflow(options: Options) {
 		});
 	}
 
-	function addRow(tag: RFIDData, state: Pick<Row, 'autoReady' | 'presence'>) {
+	function addRow(tag: RFIDData, state: Pick<Row, 'autoReady' | 'presentation'>) {
 		options.onDetection();
 		const row: Row = {
 			key: nextKey++,
@@ -265,7 +233,10 @@ export function createReturnWorkflow(options: Options) {
 		publish();
 		let lookup: Lookup;
 		try {
-			lookup = { loading: false, mediaItem: await options.lookup(barcodeOf(row.tag), row.context) };
+			lookup = {
+				loading: false,
+				mediaItem: await options.lookup(checkoutIdentifier(row.tag), row.context)
+			};
 		} catch (error) {
 			clientLogger.error({ err: error }, 'Failed to fetch media item for Return');
 			lookup = { loading: false, mediaItem: null, error: m.unable_to_load_media_information() };
@@ -320,11 +291,11 @@ export function createReturnWorkflow(options: Options) {
 	async function submit(row: Row, media: MediaItem, selected: ReturnReader) {
 		const tag = row.tag;
 		row.returning = true;
-		if (manual) clearReviewRows(barcodeOf(tag));
+		if (manual) clearReviewRows(checkoutIdentifier(tag));
 		publish();
 		let result: LmsActionResult;
 		try {
-			result = await options.submit(barcodeOf(tag), row.context);
+			result = await options.submit(checkoutIdentifier(tag), row.context);
 		} catch (error) {
 			clientLogger.error({ err: error }, 'Return item call failed');
 			result = { ok: false, reasonKey: 'error_unexpected_return' };
@@ -342,7 +313,7 @@ export function createReturnWorkflow(options: Options) {
 			);
 			return;
 		}
-		const current = manual ? readyTag(row.presence) : row.tag;
+		const current = manual ? presentations.readyTag(row.presentation) : row.tag;
 		const rfidWarning =
 			!closed && current
 				? await secure(selected, current.id)

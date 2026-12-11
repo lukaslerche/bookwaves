@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 import type { LmsActionResult, MediaItem } from '#lib/lms/lms.js';
-import type { RFIDEventCallback, RFIDEventType } from '#lib/reader/interface.js';
+import type { RFIDData, RFIDEventCallback, RFIDEventType } from '#lib/reader/interface.js';
 import type { SessionItem } from '#lib/stores/checkout-session.js';
 import { createBorrowWorkflow, type BorrowView } from './borrow-workflow.js';
 
@@ -58,6 +58,9 @@ function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 		stop,
 		get view() {
 			return view;
+		},
+		emitTag(type: RFIDEventType, item: RFIDData) {
+			listener?.({ type, item });
 		},
 		emit(type: RFIDEventType, barcode: string, stable?: boolean, epc = `epc-${barcode}`) {
 			listener?.({ type, item: { id: epc, mediaId: barcode, stable, timestamp: new Date(0) } });
@@ -169,7 +172,28 @@ describe('manual Borrow', () => {
 		expect(terminal.borrow.mock.calls).toEqual([['101']]);
 	});
 
-	it('does not use a previous barcode lookup after the observed identity changes', async () => {
+	it('waits for the new lookup when the reader mutates and reuses a tag object', async () => {
+		const terminal = kiosk(false);
+		const original = deferred<MediaItem>();
+		const updated = deferred<MediaItem>();
+		terminal.lookup.mockReturnValueOnce(original.promise).mockReturnValueOnce(updated.promise);
+		const tag = { id: 'epc', mediaId: '101', stable: true, timestamp: new Date(0) };
+		terminal.emitTag('added', tag);
+		tag.mediaId = '202';
+		terminal.emitTag('updated', tag);
+		original.resolve(book('101'));
+		await settle();
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		updated.resolve(book('202'));
+		await settle();
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow.mock.calls).toEqual([['202']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['epc']]);
+	});
+
+	it('requires its own lookup and readiness when the barcode on an EPC changes', async () => {
 		const terminal = kiosk(false);
 		const previous = deferred<MediaItem>();
 		const current = deferred<MediaItem>();
@@ -184,6 +208,9 @@ describe('manual Borrow', () => {
 		expect(terminal.borrow).not.toHaveBeenCalled();
 		current.resolve(book('202'));
 		await settle();
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		terminal.emit('stable', '202', true, 'epc');
 		await terminal.workflow.borrowAll();
 		expect(terminal.borrow.mock.calls).toEqual([['202']]);
 	});
@@ -334,6 +361,28 @@ describe('manual Borrow', () => {
 		expect(terminal.outcomes).toMatchObject([
 			{ status: 'success', rfidWarning: expect.any(String) }
 		]);
+	});
+
+	it('skips the automatic RFID security update if the book is lifted and re-presented during the loan', async () => {
+		const terminal = kiosk(false);
+		const loan = deferred<LmsActionResult>();
+		terminal.borrow.mockReturnValueOnce(loan.promise);
+		terminal.emit('added', '101');
+		await settle();
+		const key = terminal.row('101').key;
+		const action = terminal.workflow.borrowOne(key);
+		terminal.emit('removed', '101');
+		terminal.emit('added', '101');
+		loan.resolve({ ok: true });
+		await action;
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		expect(terminal.outcomes[0]).toMatchObject({
+			status: 'success',
+			rfidWarning: expect.any(String)
+		});
+		await terminal.workflow.retrySecurity(key);
+		expect(terminal.borrow.mock.calls).toEqual([['101']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
 	});
 
 	it('keeps a successful loan with an RFID failure and retries only security', async () => {

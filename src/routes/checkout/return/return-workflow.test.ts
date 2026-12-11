@@ -183,6 +183,28 @@ describe('manual Return', () => {
 		expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
 	});
 
+	it('keeps both Remove exclusions when a tag changes to an already excluded barcode', async () => {
+		const desk = kiosk(false);
+		desk.emit('added', 'first', true, 'first-epc');
+		desk.emit('added', 'second', true, 'second-epc');
+		for (const row of desk.view.rows) expect(desk.workflow.remove(row.key)).toBe(true);
+
+		desk.emit('updated', 'second', true, 'first-epc');
+		desk.emit('removed', 'second', undefined, 'second-epc');
+		desk.emit('added', 'second', true, 'third-epc');
+		await settle();
+		await desk.workflow.returnAll();
+		expect(desk.view.rows).toHaveLength(0);
+		expect(desk.submit).not.toHaveBeenCalled();
+
+		desk.emit('removed', 'second', undefined, 'first-epc');
+		desk.emit('removed', 'second', undefined, 'third-epc');
+		desk.emit('added', 'second', true, 'third-epc');
+		await settle();
+		await desk.workflow.returnAll();
+		expect(desk.submit.mock.calls).toEqual([['second', terminal]]);
+	});
+
 	it('drops a lookup if its observation leaves and the same EPC is reused', async () => {
 		const desk = kiosk(false);
 		const stale = deferred<MediaItem>();
