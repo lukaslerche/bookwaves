@@ -113,14 +113,20 @@ it('does not invent a cart or shelfmark for a successful return', async () => {
 			session: {
 				type: 'return',
 				startedAt: 0,
-				items: [{ ...item('success', '1'), mediaItem: { barcode: '1', title: 'Book 1' } }]
+				items: [
+					{
+						...item('success', '1'),
+						directive: null,
+						mediaItem: { barcode: '1', title: 'Book 1', returnDirective: yellow }
+					}
+				]
 			}
 		}
 	});
 
 	expect(body).toContain('Book 1');
 	expect(body).toMatch(/>\s*—\s*<\/div>/);
-	expect(body).not.toContain('badge');
+	expect(body).not.toContain(yellow.label);
 	expect(body).not.toContain('<img');
 });
 
@@ -139,6 +145,23 @@ it('shows both recorded returns when different media IDs shared an EPC', async (
 
 	expect(body).toContain('Book first');
 	expect(body).toContain('Book second');
+});
+
+it('shows only the latest saved outcome when legacy entries have the same Checkout item identifier', async () => {
+	const latest = { ...item('success', 'epc'), timestamp: 2 };
+	const older = { ...item('failed', 'epc'), mediaItem: { barcode: 'epc', title: 'Older result' } };
+	older.rfidData.mediaId = '';
+	const { body } = await render(CheckoutSummaryModal, {
+		props: {
+			idleTimeoutSeconds: 60,
+			onConfirm: () => {},
+			session: { type: 'return', startedAt: 0, items: [latest, older] }
+		}
+	});
+
+	expect(body).toContain('Book epc');
+	expect(body).not.toContain('Older result');
+	expect(body).not.toContain('Could not return');
 });
 
 it('keeps the original shelfmark style and omits the return cart for Borrow', async () => {

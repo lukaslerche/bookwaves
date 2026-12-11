@@ -4,34 +4,34 @@ import { m } from '#lib/paraglide/messages.js';
 import type { RFIDData, RFIDEvent, RFIDReader } from '#lib/reader/interface.js';
 import { formatReaderOperationError } from '#lib/reader/operation-error-messages.js';
 import { classifyReaderOperationError } from '#lib/reader/operation-errors.js';
-import { getItemIdentity, type SessionItem } from '#lib/stores/checkout-session.js';
 import {
-	checkoutIdentifier,
-	createReaderPresentations,
-	type Presentation
-} from '../reader-presentations.js';
+	getItemIdentity,
+	latestSessionItems,
+	type SessionItem
+} from '#lib/stores/checkout-session.js';
+import { createReaderPresentations, type Presentation } from '../reader-presentations.js';
 
 type BorrowReader = Pick<RFIDReader, 'startMonitoring' | 'unsecure'>;
-
+type Outcome = SessionItem & { status: 'success' | 'failed' };
+type Lookup = { loading: boolean; mediaItem: MediaItem | null; error?: string };
 type Row = {
 	key: number;
 	rfidData: RFIDData;
-	status: 'checking' | 'lending' | 'success' | 'failed';
-	autoReady?: boolean;
 	presentation?: Presentation;
-	lookupPending: boolean;
-	lookupResolved: boolean;
-	lookupError?: string;
-	mediaItem: MediaItem | null;
-	message?: string;
-	rfidWarning?: string;
+	lookup: Lookup;
+	lending?: boolean;
+	blocked?: string;
+	outcome?: Outcome;
 	rfidRetrying?: boolean;
-	// Can differ from the displayed lookup result, e.g. when the loan returns updated metadata.
-	outcome?: SessionItem;
 };
 
+const reviewing = (row: Row) => !row.outcome && !row.lending && !row.blocked;
+
 export type BorrowView = {
-	rows: (Omit<Row, 'outcome' | 'presentation' | 'autoReady'> & {
+	rows: (Pick<Row, 'key' | 'rfidData' | 'lookup' | 'rfidRetrying'> & {
+		status: 'checking' | 'lending' | Outcome['status'];
+		message?: string;
+		rfidWarning?: string;
 		actionReady: boolean;
 		canBorrow: boolean;
 		canRetrySecurity: boolean;
@@ -42,7 +42,7 @@ export type BorrowView = {
 
 type Options = {
 	autoBorrow?: boolean;
-	lookup: (barcode: string) => PromiseLike<MediaItem | null>;
+	lookup: (barcode: string, refresh: boolean) => PromiseLike<MediaItem | null>;
 	borrow: (barcode: string) => PromiseLike<LmsActionResult>;
 	getWarning: () => string | null;
 	onChange: (view: BorrowView) => void;
@@ -71,46 +71,41 @@ export function createBorrowWorkflow(options: Options) {
 	function publish() {
 		if (closed) return;
 		options.onChange({
-			rows: visibleRows().map((row) => {
-				const { outcome, presentation, autoReady, ...snapshot } = row;
-				return {
-					...snapshot,
-					actionReady: presentation?.ready ?? autoReady ?? false,
-					canBorrow: manual && readyToBorrow(row),
-					canRetrySecurity: Boolean(
-						reader &&
-						row.rfidWarning &&
-						!row.rfidRetrying &&
-						(!manual || presentations.retryTag(outcome?.rfidData ?? row.rfidData))
-					)
-				};
-			}),
+			rows: visibleRows().map((row) => ({
+				key: row.key,
+				rfidData: row.rfidData,
+				status:
+					row.outcome?.status ?? (row.blocked ? 'failed' : row.lending ? 'lending' : 'checking'),
+				lookup: row.lookup,
+				message:
+					row.outcome?.message ??
+					row.blocked ??
+					(row.lending ? m.awaiting_lms_response_message() : undefined),
+				actionReady: Boolean(presentations.readyTag(row.presentation)),
+				rfidWarning: row.outcome?.rfidWarning,
+				rfidRetrying: row.rfidRetrying,
+				canBorrow: manual && readyToBorrow(row),
+				canRetrySecurity: Boolean(
+					reader &&
+					row.outcome?.status === 'success' &&
+					row.outcome.rfidWarning &&
+					!row.rfidRetrying &&
+					presentations.retryTag(row.outcome.rfidData)
+				)
+			})),
 			busy: active > 0,
 			finishing
 		});
 	}
 
 	function restore(items: readonly SessionItem[]) {
-		const seen = new Set<string>();
-		const unique = items.filter((item) => {
-			const identity = getItemIdentity(item.rfidData);
-			if (seen.has(identity)) return false;
-			seen.add(identity);
-			return true;
-		});
-		for (const item of unique.reverse()) {
+		for (const item of latestSessionItems(items).reverse()) {
 			const key = nextKey++;
 			rows.set(key, {
 				key,
 				rfidData: item.rfidData,
-				mediaItem: item.mediaItem,
-				lookupPending: false,
-				lookupResolved: true,
-				autoReady: true,
-				status: item.status === 'success' ? 'success' : 'failed',
-				message: item.message,
-				rfidWarning: item.rfidWarning,
-				outcome: item
+				lookup: { loading: false, mediaItem: item.mediaItem },
+				outcome: { ...item, status: item.status === 'success' ? 'success' : 'failed' }
 			});
 		}
 		publish();
@@ -120,73 +115,63 @@ export function createBorrowWorkflow(options: Options) {
 		if (closed || finishing) return;
 		const version = ++monitorVersion;
 		unsubscribe?.();
-		if (reader && reader !== nextReader && manual) {
+		if (reader && reader !== nextReader) {
 			presentations.clear();
 			for (const row of rows.values()) {
-				if (row.status === 'checking') rows.delete(row.key);
+				if (reviewing(row)) rows.delete(row.key);
 			}
 		}
 		reader = nextReader;
 		unsubscribe = nextReader.startMonitoring((event) => {
 			if (closed || version !== monitorVersion) return;
-			if (manual) observeManual(event);
-			else observeAutomatic(event);
+			observe(event);
 		});
 		publish();
 	}
 
-	function observeAutomatic(event: RFIDEvent) {
-		if (finishing || (event.type !== 'added' && event.type !== 'stable')) return;
-		const item = event.item;
-		const ready = event.type === 'stable' || item.stable !== false;
-		const row = visibleRows().find(
-			(row) => getItemIdentity(row.rfidData) === getItemIdentity(item)
-		);
-		if (row) {
-			row.rfidData = item;
-			row.autoReady ||= ready;
-			maybeAutoBorrow(row);
-			publish();
-			return;
-		}
-		addRow(item, { autoReady: ready });
-	}
-
-	function observeManual(event: RFIDEvent) {
-		const change = presentations.observe(event);
-		if (!change) return;
-		const { previous, current } = change;
+	function observe(event: RFIDEvent) {
+		const { previous, current, automaticTrigger } = presentations.observe(event);
 		const pending =
-			previous &&
-			visibleRows().find((row) => row.presentation === previous && row.status === 'checking');
+			previous && visibleRows().find((row) => row.presentation === previous && reviewing(row));
 		if (pending && previous !== current) rows.delete(pending.key);
+		const autoTrigger = !manual && automaticTrigger;
 		if (current) {
-			if (pending && previous === current) pending.rfidData = current.tag;
-			else if (!finishing && !alreadyAttempted(current.tag))
-				addRow(current.tag, { presentation: current });
+			if (pending && previous === current) {
+				pending.rfidData = current.tag;
+				if (autoTrigger) maybeAutoBorrow(pending);
+			} else if (!finishing && (manual || autoTrigger) && !alreadyAttempted(current.tag)) {
+				const existing =
+					!manual &&
+					visibleRows().find(
+						(row) => getItemIdentity(row.rfidData) === getItemIdentity(current.tag)
+					);
+				if (existing) {
+					existing.rfidData = current.tag;
+					existing.presentation = current;
+					maybeAutoBorrow(existing);
+				} else addRow(current);
+			}
 		}
 		publish();
 	}
 
-	function clearSelection(barcode: string) {
+	function clearSelection(identifier: string) {
 		for (const row of rows.values()) {
-			if (row.status === 'checking' && checkoutIdentifier(row.rfidData) === barcode)
-				rows.delete(row.key);
+			if (reviewing(row) && getItemIdentity(row.rfidData) === identifier) rows.delete(row.key);
 		}
 	}
 
 	function alreadyAttempted(item: RFIDData) {
 		return [...rows.values()].some(
-			(row) =>
-				row.status !== 'checking' && checkoutIdentifier(row.rfidData) === checkoutIdentifier(item)
+			(row) => !reviewing(row) && getItemIdentity(row.rfidData) === getItemIdentity(item)
 		);
 	}
 
 	function readyToBorrow(row: Row) {
 		return Boolean(
-			row.status === 'checking' &&
-			!row.lookupPending &&
-			row.mediaItem &&
+			reviewing(row) &&
+			!row.lookup.loading &&
+			row.lookup.mediaItem &&
 			presentations.readyTag(row.presentation) &&
 			!alreadyAttempted(row.rfidData)
 		);
@@ -194,10 +179,10 @@ export function createBorrowWorkflow(options: Options) {
 
 	function remove(key: number) {
 		const row = rows.get(key);
-		if (!manual || closed || finishing || row?.status !== 'checking') return false;
-		const barcode = checkoutIdentifier(row.rfidData);
-		presentations.exclude(barcode);
-		clearSelection(barcode);
+		if (!manual || closed || finishing || !row || !reviewing(row)) return false;
+		const identifier = getItemIdentity(row.rfidData);
+		presentations.exclude(identifier);
+		clearSelection(identifier);
 		publish();
 		return true;
 	}
@@ -221,77 +206,71 @@ export function createBorrowWorkflow(options: Options) {
 			for (const key of keys) {
 				if (closed || selectedReader !== reader) break;
 				const row = rows.get(key);
-				if (!row?.mediaItem || !readyToBorrow(row) || options.getWarning()) continue;
-				await submit(row, row.rfidData, row.mediaItem, selectedReader);
+				if (!row?.lookup.mediaItem || !readyToBorrow(row) || options.getWarning()) continue;
+				await submit(row, row.lookup.mediaItem, selectedReader);
 			}
 		});
 	}
 
-	function addRow(item: RFIDData, state: Pick<Row, 'autoReady' | 'presentation'>) {
+	function addRow(presentation: Presentation) {
 		options.onDetection();
-		const key = nextKey++;
 		const row: Row = {
-			key,
-			rfidData: item,
-			status: 'checking',
-			...state,
-			lookupPending: false,
-			lookupResolved: false,
-			mediaItem: null
+			key: nextKey++,
+			rfidData: presentation.tag,
+			presentation,
+			lookup: { loading: true, mediaItem: null }
 		};
-		rows.set(key, row);
-		void reload(key);
+		rows.set(row.key, row);
+		void load(row);
 	}
 
-	async function load(row: Row, barcode: string) {
-		row.lookupPending = true;
-		row.lookupError = undefined;
+	async function load(row: Row, refresh = false) {
+		row.lookup = { loading: true, mediaItem: row.lookup.mediaItem };
 		publish();
+		let lookup: Lookup;
 		try {
-			row.mediaItem = await options.lookup(barcode);
+			lookup = {
+				loading: false,
+				mediaItem: await options.lookup(getItemIdentity(row.rfidData), refresh)
+			};
 		} catch (error) {
 			clientLogger.error('Failed to fetch media item:', error);
-			row.mediaItem = null;
-			row.lookupError = m.unable_to_load_media_information();
-		} finally {
-			row.lookupPending = false;
-			row.lookupResolved = true;
+			lookup = { loading: false, mediaItem: null, error: m.unable_to_load_media_information() };
 		}
-	}
-
-	async function reload(key: number) {
-		const row = rows.get(key);
-		if (!row || row.lookupPending || closed || finishing) return;
-		await load(row, checkoutIdentifier(row.rfidData));
-		if (closed || rows.get(key) !== row) return;
+		if (closed || rows.get(row.key) !== row) return;
+		row.lookup = lookup;
 		maybeAutoBorrow(row);
 		publish();
 	}
 
+	function reload(key: number) {
+		const row = rows.get(key);
+		if (row && !row.lookup.loading && !closed && !finishing) void load(row, true);
+	}
+
 	function maybeAutoBorrow(row: Row) {
+		const selectedReader = reader;
 		if (
 			manual ||
-			closed ||
+			!selectedReader ||
 			finishing ||
-			row.status !== 'checking' ||
-			!row.autoReady ||
-			row.lookupPending ||
-			!row.lookupResolved
+			!reviewing(row) ||
+			!row.presentation?.autoReady ||
+			!presentations.readyTag(row.presentation) ||
+			row.lookup.loading
 		)
 			return;
 
 		const warning = options.getWarning();
-		if (warning) {
-			row.status = 'failed';
-			row.message = warning;
-		} else if (!row.mediaItem) {
-			record(row, 'failed', m.item_not_found_in_lms_message(), null);
-		} else {
-			const selectedReader = reader;
-			const tag = row.rfidData;
-			const media = row.mediaItem;
-			void process(() => submit(row, tag, media, selectedReader));
-		}
+		const media = row.lookup.mediaItem;
+		if (warning) row.blocked = warning;
+		else if (media) void process(() => submit(row, media, selectedReader));
+		else
+			record(row, {
+				status: 'failed',
+				mediaItem: null,
+				message: m.item_not_found_in_lms_message()
+			});
 	}
 
 	async function process(work: () => Promise<void>) {
@@ -305,15 +284,17 @@ export function createBorrowWorkflow(options: Options) {
 		}
 	}
 
-	async function submit(row: Row, tag: RFIDData, media: MediaItem, selectedReader?: BorrowReader) {
-		row.status = 'lending';
-		row.message = m.awaiting_lms_response_message();
-		if (manual) clearSelection(checkoutIdentifier(tag));
+	async function submit(row: Row, media: MediaItem, selectedReader: BorrowReader) {
+		const presentation = row.presentation;
+		const tag = presentations.readyTag(presentation);
+		if (!tag) return;
+		row.lending = true;
+		if (manual) clearSelection(getItemIdentity(tag));
 		publish();
 
 		let result: LmsActionResult;
 		try {
-			result = await options.borrow(checkoutIdentifier(tag));
+			result = await options.borrow(getItemIdentity(tag));
 		} catch (error) {
 			clientLogger.error({ err: error }, 'Borrow item call failed');
 			result = { ok: false, reason: m.unexpected_error_lending_message() };
@@ -322,73 +303,51 @@ export function createBorrowWorkflow(options: Options) {
 		if (!result.ok) {
 			const reason =
 				localizedMessage(result.reasonKey) ?? result.reason ?? m.lending_failure_message();
-			record(row, 'failed', reason, media, tag);
+			record(row, { status: 'failed', mediaItem: media, message: reason }, tag);
 			return;
 		}
 
 		const message =
 			localizedMessage(result.messageKey) ?? result.message ?? m.successfully_borrowed_message();
-		if (selectedReader) {
-			const current = manual ? presentations.readyTag(row.presentation) : row.rfidData;
-			row.rfidWarning =
-				current && !closed && reader === selectedReader
-					? await unsecure(selectedReader, current.id)
-					: m.rfid_security_update_warning({ error: m.reader_error_tag_not_detected() });
-		}
-		record(row, 'success', message, result.item ?? media, tag);
+		const current = presentations.readyTag(presentation);
+		const rfidWarning =
+			current && !closed && reader === selectedReader
+				? await unsecure(selectedReader, current.id)
+				: m.rfid_security_update_warning({ error: m.reader_error_tag_not_detected() });
+		record(row, { status: 'success', mediaItem: result.item ?? media, message, rfidWarning }, tag);
 		// Display refresh is not part of the loan or its RFID operation.
-		void reload(row.key);
+		reload(row.key);
 	}
 
-	function record(
-		row: Row,
-		status: 'success' | 'failed',
-		message: string,
-		mediaItem: MediaItem | null,
-		tag = row.rfidData
-	) {
-		row.status = status;
-		row.message = message;
-		row.outcome = {
-			rfidData: tag,
-			mediaItem,
-			timestamp: Date.now(),
-			status,
-			message,
-			rfidWarning: row.rfidWarning
-		};
+	function record(row: Row, result: Omit<Outcome, 'rfidData' | 'timestamp'>, tag = row.rfidData) {
+		row.lending = false;
+		row.outcome = { ...result, rfidData: tag, timestamp: Date.now() };
 		options.onOutcome(row.outcome);
 	}
 
 	async function retrySecurity(key: number) {
 		const row = rows.get(key);
 		const selectedReader = reader;
+		const outcome = row?.outcome;
 		if (
 			closed ||
 			finishing ||
 			!selectedReader ||
 			!row ||
-			row.status !== 'success' ||
-			!row.rfidWarning ||
-			row.rfidRetrying
+			outcome?.status !== 'success' ||
+			!outcome.rfidWarning ||
+			row.rfidRetrying ||
+			(manual && active)
 		)
 			return;
-		const current = manual
-			? presentations.retryTag(row.outcome?.rfidData ?? row.rfidData)
-			: row.rfidData;
-		if (!current || (manual && active)) return;
+		const current = presentations.retryTag(outcome.rfidData);
+		if (!current) return;
 		await process(async () => {
 			row.rfidRetrying = true;
-			row.rfidWarning = undefined;
 			publish();
-			row.rfidWarning = await unsecure(selectedReader, current.id);
+			const rfidWarning = await unsecure(selectedReader, current.id);
 			row.rfidRetrying = false;
-			record(
-				row,
-				'success',
-				row.message ?? m.successfully_borrowed_message(),
-				row.outcome?.mediaItem ?? row.mediaItem
-			);
+			record(row, { ...outcome, rfidWarning }, outcome.rfidData);
 		});
 	}
 

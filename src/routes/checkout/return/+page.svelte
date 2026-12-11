@@ -82,9 +82,9 @@
 		autoReturn,
 		getContext: () => checkoutContext,
 		getWarning: () => workflowWarning,
-		async lookup(barcode, context) {
+		async lookup(barcode, context, refresh) {
 			const request = getItem({ barcode, context });
-			if (!autoReturn) await request.refresh();
+			if (refresh || !autoReturn) await request.refresh();
 			return await request;
 		},
 		submit: (barcode, context) => returnItem({ barcode, context }),
@@ -116,7 +116,7 @@
 	}
 
 	function removeFromSelection(key: number) {
-		if (workflow.remove(key)) selectionNotice = m.removed_from_return_selection();
+		if (workflow.remove(key)) selectionNotice = m.removed_from_checkout_selection();
 	}
 
 	onMount(() => {
@@ -297,7 +297,7 @@
 													onclick={() => removeFromSelection(item.key)}
 													disabled={view.finishing}
 												>
-													{m.remove_from_return_selection()}
+													{m.remove_from_checkout_selection()}
 												</button>
 											</div>
 										{:else if item.status === 'checking' || item.status === 'returning'}

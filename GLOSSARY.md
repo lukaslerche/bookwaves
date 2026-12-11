@@ -70,6 +70,12 @@ _Avoid_: personal browser, staff workstation
 
 ## Circulation
 
+**Checkout item identifier**:
+The non-empty item barcode used to recognize the same item throughout Checkout, including after a session is restored. For legacy readers that do not report a barcode, the tag's EPC is used instead.
+
+**Action-ready observation**:
+A current observation from the Checkout **Reader** with readiness established for its **Checkout item identifier**. A change of barcode requires fresh readiness evidence even when the EPC stays the same.
+
 **On loan**:
 The state of a physical item currently checked out to a patron under an ordinary loan. Claimed returned and lost are separate states.
 _Avoid_: Lent out, unavailable

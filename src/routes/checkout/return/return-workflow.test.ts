@@ -3,7 +3,7 @@ import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 import type { CheckoutContext, LmsActionResult, MediaItem } from '#lib/lms/lms.js';
 import type { RFIDData, RFIDEventCallback, RFIDEventType } from '#lib/reader/interface.js';
 import { m } from '#lib/paraglide/messages.js';
-import type { SessionItem } from '#lib/stores/checkout-session.js';
+import { getItemIdentity, type SessionItem } from '#lib/stores/checkout-session.js';
 import { createReturnWorkflow, type ReturnView } from './return-workflow.js';
 
 const terminal = { checkoutProfileId: 'desk-west' };
@@ -22,9 +22,9 @@ function kiosk(autoReturn?: boolean) {
 	let view: ReturnView;
 	let context = terminal;
 	const stop = vi.fn(() => (listener = undefined));
-	const lookup = vi.fn<(barcode: string, context?: CheckoutContext) => Promise<MediaItem | null>>(
-		async (barcode) => media(barcode)
-	);
+	const lookup = vi.fn<
+		(barcode: string, context?: CheckoutContext, refresh?: boolean) => Promise<MediaItem | null>
+	>(async (barcode) => media(barcode));
 	const submit = vi.fn<(barcode: string, context?: CheckoutContext) => Promise<LmsActionResult>>(
 		async () => ({ ok: true, directive: transitCart })
 	);
@@ -41,7 +41,7 @@ function kiosk(autoReturn?: boolean) {
 		submit,
 		onChange: (next) => (view = next),
 		onDetection: vi.fn(),
-		onOutcome: (outcome) => outcomes.set(outcome.rfidData.mediaId ?? outcome.rfidData.id, outcome),
+		onOutcome: (outcome) => outcomes.set(getItemIdentity(outcome.rfidData), outcome),
 		onDone: done
 	});
 	workflow.monitor({
@@ -91,7 +91,7 @@ describe('automatic Return', () => {
 				await settle();
 			}
 			desk.emit('stable');
-			expect(desk.lookup).toHaveBeenNthCalledWith(1, 'book', terminal);
+			expect(desk.lookup).toHaveBeenNthCalledWith(1, 'book', terminal, false);
 			expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
 			expect(desk.secure.mock.calls).toEqual([['tag-book']]);
 			expect(desk.outcomes.get('book')).toMatchObject({
@@ -100,6 +100,35 @@ describe('automatic Return', () => {
 			});
 		}
 	);
+
+	it('leaves a successful item with an RFID warning if the presentation was replaced during Return', async () => {
+		const desk = kiosk();
+		const pending = deferred<LmsActionResult>();
+		desk.submit.mockReturnValueOnce(pending.promise);
+		desk.emit('added');
+		await settle();
+		const key = desk.view.rows[0].key;
+		desk.emit('removed');
+		desk.emit('added', 'book', true, 'replacement');
+		pending.resolve({ ok: true, directive: transitCart });
+		await settle();
+		expect(desk.secure).not.toHaveBeenCalled();
+		expect(desk.outcomes.get('book')).toMatchObject({
+			rfidData: { id: 'tag-book' },
+			status: 'success',
+			directive: transitCart,
+			rfidWarning: expect.any(String)
+		});
+
+		desk.emit('added', 'book', true); // The original EPC is preferred if it is ready again.
+		await desk.workflow.retrySecurity(key);
+		expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
+		expect(desk.secure.mock.calls).toEqual([['tag-book']]);
+		expect(desk.outcomes.get('book')).toMatchObject({
+			directive: transitCart,
+			rfidWarning: undefined
+		});
+	});
 
 	it('records a completed missing lookup without returning or securing', async () => {
 		const desk = kiosk();
@@ -239,7 +268,12 @@ describe('manual Return', () => {
 		latest.resolve(media('changed'));
 		await settle();
 		await desk.workflow.returnAll();
+		expect(desk.submit).not.toHaveBeenCalled();
+		expect(desk.secure).not.toHaveBeenCalled();
+		desk.emitTag('stable', tag);
+		await desk.workflow.returnAll();
 		expect(desk.submit.mock.calls).toEqual([['changed', terminal]]);
+		expect(desk.secure.mock.calls).toEqual([['epc']]);
 	});
 
 	it.each([true, false])(
@@ -260,7 +294,7 @@ describe('manual Return', () => {
 			desk.emit('added');
 			await settle();
 			await desk.workflow.returnAll();
-			expect(desk.lookup).toHaveBeenNthCalledWith(2, 'book', newTerminal);
+			expect(desk.lookup).toHaveBeenNthCalledWith(2, 'book', newTerminal, false);
 			expect(desk.submit.mock.calls).toEqual([['book', newTerminal]]);
 		}
 	);
@@ -368,19 +402,52 @@ describe('manual Return', () => {
 		});
 	});
 
-	it('keeps the lookup return directive as a fallback and does not wait for display refresh', async () => {
-		const desk = kiosk(false);
-		desk.submit.mockResolvedValueOnce({ ok: true });
-		desk.emit('added');
-		await settle();
-		desk.lookup.mockReturnValueOnce(new Promise(() => {}));
-		await desk.workflow.returnAll();
-		desk.workflow.finish();
-		expect(desk.done).toHaveBeenCalledOnce();
-		expect(desk.outcomes.get('book')).toMatchObject({ status: 'success', directive: lookupCart });
-	});
+	it.each([true, false])(
+		'shows no cart for a bare successful return and does not wait for display refresh (auto=%s)',
+		async (auto) => {
+			const desk = kiosk(auto);
+			desk.submit.mockResolvedValueOnce({ ok: true });
+			const refresh = deferred<MediaItem>();
+			desk.lookup.mockResolvedValueOnce(media('book')).mockReturnValueOnce(refresh.promise);
+			desk.emit('added');
+			await settle();
+			if (!auto) await desk.workflow.returnAll();
+			desk.workflow.finish();
+			expect(desk.lookup.mock.calls).toEqual([
+				['book', terminal, false],
+				['book', terminal, true]
+			]);
+			expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
+			expect(desk.secure.mock.calls).toEqual([['tag-book']]);
+			expect(desk.done).toHaveBeenCalledOnce();
+			expect(desk.outcomes.get('book')).toMatchObject({ status: 'success', directive: null });
+			refresh.resolve(media('book'));
+		}
+	);
 
-	it('waits for the RFID write after inactivity', async () => {
+	it.each([true, false])(
+		'does not show the lookup cart if scan-in found no directive (auto=%s)',
+		async (auto) => {
+			const desk = kiosk(auto);
+			desk.submit.mockResolvedValueOnce({
+				ok: true,
+				item: { barcode: 'book', title: 'After scan-in' }
+			});
+			desk.emit('added');
+			await settle();
+			if (!auto) await desk.workflow.returnAll();
+			expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
+			expect(desk.secure.mock.calls).toEqual([['tag-book']]);
+			expect(desk.view.rows[0]).toMatchObject({ status: 'success', directive: null });
+			expect(desk.outcomes.get('book')).toMatchObject({
+				status: 'success',
+				mediaItem: { title: 'After scan-in' },
+				directive: null
+			});
+		}
+	);
+
+	it('waits for the RFID security update after inactivity', async () => {
 		const desk = kiosk(false);
 		desk.emit('added');
 		await settle();

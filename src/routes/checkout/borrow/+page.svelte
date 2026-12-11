@@ -86,9 +86,9 @@
 	let sessionInitialized = false;
 	const workflow = createBorrowWorkflow({
 		autoBorrow,
-		async lookup(barcode) {
+		async lookup(barcode, refresh) {
 			const request = getItem({ barcode });
-			if (!autoBorrow) await request.refresh();
+			if (refresh || !autoBorrow) await request.refresh();
 			return await request;
 		},
 		borrow: (barcode) =>
@@ -111,7 +111,7 @@
 	});
 
 	function removeFromSelection(key: number) {
-		if (workflow.remove(key)) selectionNotice = m.removed_from_borrow_selection();
+		if (workflow.remove(key)) selectionNotice = m.removed_from_checkout_selection();
 	}
 
 	function startIdleCountdown() {
@@ -381,12 +381,7 @@
 												showBadges={false}
 												showBin={false}
 												showShelfmark={!data.checkoutConfig.hideShelfmarkOn.includes('borrow')}
-												lookup={{
-													mediaItem: item.mediaItem,
-													loading: item.lookupPending,
-													error: item.lookupError,
-													reload: () => workflow.reload(item.key)
-												}}
+												lookup={{ ...item.lookup, reload: () => workflow.reload(item.key) }}
 											/>
 										</div>
 										<div
@@ -394,13 +389,13 @@
 										>
 											{#if !autoBorrow && item.status === 'checking'}
 												{@const title =
-													item.mediaItem?.title || item.rfidData.mediaId || item.rfidData.id}
+													item.lookup.mediaItem?.title || item.rfidData.mediaId || item.rfidData.id}
 												<div class="flex w-full flex-col gap-2">
 													<p class="text-sm" aria-live="polite">
-														{#if item.lookupPending}
+														{#if item.lookup.loading}
 															{m.loading()}…
-														{:else if !item.mediaItem}
-															{item.lookupError ?? m.item_not_found_in_lms_message()}
+														{:else if !item.lookup.mediaItem}
+															{item.lookup.error ?? m.item_not_found_in_lms_message()}
 														{:else if !item.actionReady}
 															{m.waiting_for_stable_signal_message()}
 														{:else if item.canBorrow}
@@ -426,7 +421,7 @@
 														onclick={() => removeFromSelection(item.key)}
 														disabled={view.finishing}
 													>
-														{m.remove_from_borrow_selection()}
+														{m.remove_from_checkout_selection()}
 													</button>
 												</div>
 											{:else if item.status === 'checking' || item.status === 'lending'}

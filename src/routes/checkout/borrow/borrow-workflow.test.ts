@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createIdleCountdown } from '#lib/client/idle-countdown.js';
 import type { LmsActionResult, MediaItem } from '#lib/lms/lms.js';
 import type { RFIDData, RFIDEventCallback, RFIDEventType } from '#lib/reader/interface.js';
-import type { SessionItem } from '#lib/stores/checkout-session.js';
+import { getItemIdentity, type SessionItem } from '#lib/stores/checkout-session.js';
 import { createBorrowWorkflow, type BorrowView } from './borrow-workflow.js';
 
 function deferred<T>() {
@@ -19,7 +19,9 @@ function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 	let listener: RFIDEventCallback | undefined;
 	let view!: BorrowView;
 	const outcomes = [...restored];
-	const lookup = vi.fn(async (barcode: string): Promise<MediaItem | null> => book(barcode));
+	const lookup = vi.fn<(barcode: string, refresh?: boolean) => Promise<MediaItem | null>>(
+		async (barcode) => book(barcode)
+	);
 	const borrow = vi.fn<(barcode: string) => Promise<LmsActionResult>>(async () => ({ ok: true }));
 	const unsecure = vi.fn<(epc: string) => Promise<{ success: boolean; message?: string }>>(
 		async () => ({ success: true })
@@ -34,7 +36,9 @@ function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 		onChange: (next) => (view = next),
 		onDetection: () => {},
 		onOutcome: (outcome) => {
-			const index = outcomes.findIndex((previous) => previous.rfidData.id === outcome.rfidData.id);
+			const index = outcomes.findIndex(
+				(previous) => getItemIdentity(previous.rfidData) === getItemIdentity(outcome.rfidData)
+			);
 			if (index === -1) outcomes.push(outcome);
 			else outcomes[index] = outcome;
 		},
@@ -86,7 +90,7 @@ it('reviews manual items and submits once only after the current observation is 
 	const key = terminal.row('101').key;
 	terminal.emit('stable', '101');
 	await terminal.workflow.borrowOne(key);
-	expect(terminal.row('101')).toMatchObject({ canBorrow: false, lookupPending: true });
+	expect(terminal.row('101')).toMatchObject({ canBorrow: false, lookup: { loading: true } });
 	expect(terminal.outcomes).toEqual([]);
 
 	lookup.resolve(book('101'));
@@ -107,7 +111,7 @@ describe('manual Borrow', () => {
 		terminal.emit('added', '101', false);
 		await settle();
 		const key = terminal.row('101').key;
-		expect(terminal.row('101')).toMatchObject({ canBorrow: false, lookupPending: false });
+		expect(terminal.row('101')).toMatchObject({ canBorrow: false, lookup: { loading: false } });
 		terminal.emit('stable', '101');
 		expect(terminal.row('101').canBorrow).toBe(true);
 		terminal.emit('unstable', '101');
@@ -125,12 +129,11 @@ describe('manual Borrow', () => {
 		terminal.lookup.mockReturnValueOnce(pending.promise);
 		terminal.emit('added', '404');
 		const key = terminal.row('404').key;
-		expect(terminal.row('404')).toMatchObject({ lookupPending: true, canBorrow: false });
+		expect(terminal.row('404')).toMatchObject({ lookup: { loading: true }, canBorrow: false });
 		pending.resolve(null);
 		await settle();
 		expect(terminal.row('404')).toMatchObject({
-			lookupPending: false,
-			mediaItem: null,
+			lookup: { loading: false, mediaItem: null },
 			canBorrow: false
 		});
 		await terminal.workflow.borrowOne(key);
@@ -161,8 +164,7 @@ describe('manual Borrow', () => {
 		await settle();
 		await terminal.workflow.borrowOne(removedKey);
 		expect(terminal.row('101')).toMatchObject({
-			mediaItem: null,
-			lookupPending: true,
+			lookup: { mediaItem: null, loading: true },
 			canBorrow: false
 		});
 		expect(terminal.borrow).not.toHaveBeenCalled();
@@ -188,6 +190,11 @@ describe('manual Borrow', () => {
 		expect(terminal.unsecure).not.toHaveBeenCalled();
 		updated.resolve(book('202'));
 		await settle();
+		terminal.emitTag('updated', tag); // Another unchanged `stable: true` is not fresh evidence.
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		terminal.emitTag('stable', tag);
 		await terminal.workflow.borrowAll();
 		expect(terminal.borrow.mock.calls).toEqual([['202']]);
 		expect(terminal.unsecure.mock.calls).toEqual([['epc']]);
@@ -213,6 +220,21 @@ describe('manual Borrow', () => {
 		terminal.emit('stable', '202', true, 'epc');
 		await terminal.workflow.borrowAll();
 		expect(terminal.borrow.mock.calls).toEqual([['202']]);
+	});
+
+	it('does not inherit legacy readiness when the decoded barcode happens to equal the EPC', async () => {
+		const terminal = kiosk(false);
+		terminal.emit('added', '', true, 'legacy');
+		await settle();
+		terminal.emit('updated', 'legacy', true, 'legacy');
+		await settle();
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		terminal.emit('stable', 'legacy', true, 'legacy');
+		await terminal.workflow.borrowAll();
+		expect(terminal.borrow.mock.calls).toEqual([['legacy']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['legacy']]);
 	});
 
 	it('snapshots ready rows, rechecks presence and readiness, and continues after failure', async () => {
@@ -279,19 +301,18 @@ describe('manual Borrow', () => {
 		expect(terminal.view.rows.map((row) => row.status)).toEqual(['success']);
 	});
 
-	it('finishes a loan and the security write even if display refresh is stalled', async () => {
+	it('borrows and restores two legacy items with empty barcodes as distinct outcomes', async () => {
 		const terminal = kiosk(false);
-		terminal.emit('added', '101');
+		terminal.emit('added', '', true, 'first-epc');
+		terminal.emit('added', '', true, 'second-epc');
 		await settle();
-		const refresh = deferred<MediaItem>();
-		terminal.lookup.mockReturnValueOnce(refresh.promise);
-		void terminal.workflow.borrowOne(terminal.row('101').key);
-		await settle();
+		await terminal.workflow.borrowAll();
 		terminal.workflow.finish();
-
-		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
-		expect(terminal.showSummary.mock.results[0].value).toMatchObject([{ status: 'success' }]);
-		refresh.resolve(book('101'));
+		expect(terminal.borrow.mock.calls).toEqual([['second-epc'], ['first-epc']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['second-epc'], ['first-epc']]);
+		const summary = terminal.showSummary.mock.results[0].value;
+		const restored = kiosk(false, summary);
+		expect(restored.view.rows.map((row) => row.rfidData.id)).toEqual(['second-epc', 'first-epc']);
 	});
 
 	it.each(['Done', 'inactivity'])(
@@ -363,29 +384,24 @@ describe('manual Borrow', () => {
 		]);
 	});
 
-	it('skips the automatic RFID security update if the book is lifted and re-presented during the loan', async () => {
+	it('retries a legacy outcome once its recorded EPC reports the matching barcode and is ready', async () => {
 		const terminal = kiosk(false);
-		const loan = deferred<LmsActionResult>();
-		terminal.borrow.mockReturnValueOnce(loan.promise);
-		terminal.emit('added', '101');
+		terminal.unsecure.mockResolvedValueOnce({ success: false, message: 'Not detected' });
+		terminal.emit('added', '', true, 'legacy');
 		await settle();
-		const key = terminal.row('101').key;
-		const action = terminal.workflow.borrowOne(key);
-		terminal.emit('removed', '101');
-		terminal.emit('added', '101');
-		loan.resolve({ ok: true });
-		await action;
-		expect(terminal.unsecure).not.toHaveBeenCalled();
-		expect(terminal.outcomes[0]).toMatchObject({
-			status: 'success',
-			rfidWarning: expect.any(String)
-		});
+		const key = terminal.row('').key;
+		await terminal.workflow.borrowOne(key);
+		terminal.emit('updated', 'legacy', true, 'legacy');
 		await terminal.workflow.retrySecurity(key);
-		expect(terminal.borrow.mock.calls).toEqual([['101']]);
-		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['legacy']]);
+		terminal.emit('stable', 'legacy', true, 'legacy');
+		await terminal.workflow.retrySecurity(key);
+		expect(terminal.borrow.mock.calls).toEqual([['legacy']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['legacy'], ['legacy']]);
+		expect(terminal.outcomes[0]).toMatchObject({ status: 'success', rfidWarning: undefined });
 	});
 
-	it('keeps a successful loan with an RFID failure and retries only security', async () => {
+	it('keeps a successful item with an RFID warning and retries only the RFID security update', async () => {
 		const terminal = kiosk(false);
 		terminal.unsecure.mockResolvedValueOnce({ success: false, message: 'Not detected' });
 		terminal.emit('added', '101');
@@ -403,6 +419,10 @@ describe('manual Borrow', () => {
 		await terminal.workflow.retrySecurity(key);
 		expect(terminal.unsecure).toHaveBeenCalledTimes(1);
 		terminal.emit('removed', '101', true, 'ambiguous-epc');
+		terminal.emit('unstable', '202', false, 'epc-101');
+		await terminal.workflow.retrySecurity(key);
+		expect(terminal.unsecure).toHaveBeenCalledTimes(1); // The original EPC now identifies another item.
+		terminal.emit('removed', '202', undefined, 'epc-101');
 		await Promise.all([terminal.workflow.retrySecurity(key), terminal.workflow.retrySecurity(key)]);
 		expect(terminal.borrow.mock.calls).toEqual([['101']]);
 		expect(terminal.unsecure.mock.calls).toEqual([['epc-101'], ['replacement-epc']]);
@@ -410,7 +430,94 @@ describe('manual Borrow', () => {
 	});
 });
 
-describe('automatic Borrow (baseline)', () => {
+it.each([true, false])(
+	'finishes the loan and RFID security update even if display refresh is stalled (auto=%s)',
+	async (auto) => {
+		const terminal = kiosk(auto);
+		const refresh = deferred<MediaItem>();
+		terminal.lookup.mockResolvedValueOnce(book('101')).mockReturnValueOnce(refresh.promise);
+		terminal.emit('added', '101');
+		await settle();
+		if (!auto) await terminal.workflow.borrowOne(terminal.row('101').key);
+		terminal.workflow.finish();
+		expect(terminal.lookup.mock.calls).toEqual([
+			['101', false],
+			['101', true]
+		]);
+		expect(terminal.borrow.mock.calls).toEqual([['101']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
+		expect(terminal.showSummary.mock.results[0].value).toMatchObject([{ status: 'success' }]);
+		refresh.resolve(book('101'));
+	}
+);
+
+it.each([true, false])(
+	'leaves a successful item with an RFID warning if the presentation was replaced during Borrow (auto=%s)',
+	async (auto) => {
+		const terminal = kiosk(auto);
+		const loan = deferred<LmsActionResult>();
+		terminal.borrow.mockReturnValueOnce(loan.promise);
+		terminal.emit('added', '101');
+		await settle();
+		const key = terminal.row('101').key;
+		if (!auto) void terminal.workflow.borrowOne(key);
+		terminal.emit('removed', '101');
+		terminal.emit('added', '101', true, 'replacement');
+		terminal.emit('unstable', '101', false, 'ambiguous');
+		loan.resolve({ ok: true });
+		await settle();
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		expect(terminal.outcomes[0]).toMatchObject({
+			rfidData: { id: 'epc-101' },
+			status: 'success',
+			rfidWarning: expect.any(String)
+		});
+
+		await terminal.workflow.retrySecurity(key);
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		terminal.emit('removed', '101', undefined, 'ambiguous');
+		await terminal.workflow.retrySecurity(key);
+		expect(terminal.borrow.mock.calls).toEqual([['101']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['replacement']]);
+		expect(terminal.outcomes[0]).toMatchObject({
+			rfidData: { id: 'epc-101' },
+			status: 'success',
+			rfidWarning: undefined
+		});
+	}
+);
+
+describe('automatic Borrow', () => {
+	it.each(['added', 'stable'] as const)(
+		'discards the old barcode lookup and waits for %s',
+		async (trigger) => {
+			const terminal = kiosk();
+			const original = deferred<MediaItem>();
+			const updated = deferred<MediaItem>();
+			terminal.lookup.mockReturnValueOnce(original.promise).mockReturnValueOnce(updated.promise);
+			const tag = { id: 'epc', mediaId: '101', stable: true, timestamp: new Date(0) };
+			terminal.emitTag('added', tag);
+			tag.mediaId = '202';
+			terminal.emitTag('updated', tag);
+			original.resolve(book('101'));
+			await settle();
+			expect(terminal.lookup.mock.calls).toEqual([['101', false]]);
+			expect(terminal.borrow).not.toHaveBeenCalled();
+			expect(terminal.unsecure).not.toHaveBeenCalled();
+
+			terminal.emitTag(trigger, tag);
+			await settle();
+			expect(terminal.borrow).not.toHaveBeenCalled();
+			updated.resolve(book('202'));
+			await settle();
+			expect(terminal.borrow.mock.calls).toEqual([['202']]);
+			expect(terminal.unsecure.mock.calls).toEqual([['epc']]);
+			expect(terminal.outcomes).toMatchObject([
+				{ rfidData: { mediaId: '202' }, status: 'success' }
+			]);
+		}
+	);
+
 	it.each(['lookup first', 'stable first', 'legacy added'])(
 		'borrows once with %s',
 		async (order) => {
@@ -438,6 +545,22 @@ describe('automatic Borrow (baseline)', () => {
 			expect(terminal.outcomes.map((item) => item.status)).toEqual(['success']);
 		}
 	);
+
+	it('does not auto-Borrow from an ordinary readiness update', async () => {
+		const terminal = kiosk();
+		const lookup = deferred<MediaItem>();
+		terminal.lookup.mockReturnValueOnce(lookup.promise);
+		terminal.emit('added', '101', false);
+		terminal.emit('updated', '101', true);
+		lookup.resolve(book('101'));
+		await settle();
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		expect(terminal.unsecure).not.toHaveBeenCalled();
+		terminal.emit('stable', '101');
+		await settle();
+		expect(terminal.borrow.mock.calls).toEqual([['101']]);
+		expect(terminal.unsecure.mock.calls).toEqual([['epc-101']]);
+	});
 
 	it('records a completed missing lookup without lending or unsecuring', async () => {
 		const terminal = kiosk();

@@ -20,13 +20,20 @@ export type CheckoutSession = {
 	startedAt: number;
 };
 
-/**
- * Normalize an RFID item into a stable identity that does not change when
- * the tag's secured state flips. Prefer mediaId when available because it
- * stays constant even if the EPC representation changes.
- */
+/** The Checkout item identifier: a non-empty barcode, or the EPC for a legacy tag. */
 export function getItemIdentity(item: RFIDData): string {
-	return item.mediaId ?? item.id;
+	return item.mediaId || item.id;
+}
+
+/** Collapse older stored identities that now resolve to the same Checkout item identifier. */
+export function latestSessionItems(items: readonly SessionItem[]): SessionItem[] {
+	const byIdentity = new Map<string, SessionItem>();
+	for (const item of items) {
+		const identity = getItemIdentity(item.rfidData);
+		const previous = byIdentity.get(identity);
+		if (!previous || previous.timestamp <= item.timestamp) byIdentity.set(identity, item);
+	}
+	return [...byIdentity.values()];
 }
 
 const STORAGE_KEY = 'checkout-session';
@@ -38,7 +45,8 @@ export function getCheckoutSession(): CheckoutSession | null {
 	if (!stored) return null;
 
 	try {
-		return JSON.parse(stored);
+		const session: CheckoutSession | null = JSON.parse(stored);
+		return session && { ...session, items: latestSessionItems(session.items) };
 	} catch {
 		return null;
 	}
@@ -84,11 +92,6 @@ export function addSessionItem(item: SessionItem): CheckoutSession | null {
 export function clearCheckoutSession(): void {
 	if (!browser) return;
 	localStorage.removeItem(STORAGE_KEY);
-}
-
-export function getSuccessfulItems(session: CheckoutSession | null): SessionItem[] {
-	if (!session) return [];
-	return session.items.filter((item) => item.status === 'success');
 }
 
 export function isItemInSession(rfidId: string): boolean {

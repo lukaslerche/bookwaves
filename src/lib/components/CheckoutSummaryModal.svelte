@@ -1,9 +1,8 @@
 <script lang="ts">
 	import ReturnCart from './ReturnCart.svelte';
 	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
-	import type { CheckoutSession, SessionItem } from '#lib/stores/checkout-session.js';
-	import { getItemIdentity, getSuccessfulItems } from '#lib/stores/checkout-session.js';
-	import type { LmsReturnDirective } from '#lib/lms/lms.js';
+	import type { CheckoutSession } from '#lib/stores/checkout-session.js';
+	import { getItemIdentity, latestSessionItems } from '#lib/stores/checkout-session.js';
 	import { Check, TriangleAlert } from '@lucide/svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { onDestroy, onMount, untrack } from 'svelte';
@@ -20,17 +19,11 @@
 	let countdownSeconds = $state(timeoutSeconds);
 	let didConfirm = false;
 
-	const successfulItems = $derived(getSuccessfulItems(session));
-	const failedItems = $derived(session.items.filter((item) => item.status !== 'success'));
+	const items = $derived(latestSessionItems(session.items));
+	const successfulItems = $derived(items.filter((item) => item.status === 'success'));
+	const failedItems = $derived(items.filter((item) => item.status !== 'success'));
 
 	const actionText = $derived(session.type === 'borrow' ? m.borrowed() : m.returned());
-
-	function getReturnDirective(item: SessionItem): LmsReturnDirective | null {
-		if (session.type !== 'return') return null;
-		// No directive means no instruction was configured for this desk; show nothing
-		// rather than inventing a cart the library may not own.
-		return item.directive ?? item.mediaItem?.returnDirective ?? null;
-	}
 
 	const idleCountdown = createIdleCountdown({
 		seconds: timeoutSeconds,
@@ -84,7 +77,7 @@
 
 				<ul class="space-y-2">
 					{#each successfulItems as item (getItemIdentity(item.rfidData))}
-						{@const directive = getReturnDirective(item)}
+						{@const directive = session.type === 'return' ? item.directive : null}
 						<li class="flex items-stretch gap-3 rounded-lg bg-success/10 p-3">
 							<span class="text-success"><Check /></span>
 							<div class="grid min-w-0 flex-1 grid-cols-[1fr_auto_auto] items-stretch gap-4">
