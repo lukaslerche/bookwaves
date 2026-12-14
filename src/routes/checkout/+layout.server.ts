@@ -30,6 +30,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 	let hideShelfmarkOn: LMSConfig['hide_shelfmark_on'] = [];
 	let suppressIdentifierKeyboard = false;
 	let loginIdleTimeoutSeconds: number | undefined;
+    let showBookInfo: boolean = true;
+    let showAccountInfo: boolean = true;
 
 	try {
 		const config = getConfig();
@@ -42,6 +44,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 		hideShelfmarkOn = config.hide_shelfmark_on;
 		suppressIdentifierKeyboard = config.login?.suppress_identifier_keyboard ?? false;
 		loginIdleTimeoutSeconds = config.login?.idle_timeout_seconds;
+        showBookInfo = config.checkout?.show_book_info ?? true;
+        showAccountInfo = config.checkout?.show_account_info ?? true;
 
 		if (middlewareId) {
 			const middleware = config.middleware_instances.find((m) => m.id === middlewareId);
@@ -79,6 +83,8 @@ export const load: LayoutServerLoad = async ({ url }) => {
 			autoBorrow,
 			autoReturn,
 			securitySync,
+            showBookInfo,
+            showAccountInfo,
 			idleTimeoutSeconds: idleTimeoutSeconds ?? DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 			noMediaFoundImageUrl,
 			hideShelfmarkOn
