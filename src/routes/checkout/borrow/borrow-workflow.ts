@@ -25,7 +25,8 @@ type Row = {
 	rfidRetrying?: boolean;
 };
 
-const reviewing = (row: Row) => !row.outcome && !row.lending && !row.blocked;
+const unsubmitted = (row: Row) => !row.outcome && !row.lending;
+const reviewing = (row: Row) => unsubmitted(row) && !row.blocked;
 
 export type BorrowView = {
 	rows: (Pick<Row, 'key' | 'rfidData' | 'lookup' | 'rfidRetrying'> & {
@@ -131,16 +132,10 @@ export function createBorrowWorkflow(options: Options) {
 
 	function observe(event: RFIDEvent) {
 		const { previous, current, automaticTrigger } = presentations.observe(event);
+		const matchesRow = event.type === 'removed' ? unsubmitted : reviewing;
 		const pending =
-			previous && visibleRows().find((row) => row.presentation === previous && reviewing(row));
+			previous && visibleRows().find((row) => row.presentation === previous && matchesRow(row));
 		if (pending && previous !== current) rows.delete(pending.key);
-		
-		// Handle explicit departure events - if event.type is 'removed' and there was a previous item
-		if (event.type === 'removed' && previous) {
-			clientLogger.info('Borrow workflow: Item removed from detection area, triggering refresh');
-			publish();
-		}
-
 		const autoTrigger = !manual && automaticTrigger;
 		if (current) {
 			if (pending && previous === current) {

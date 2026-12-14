@@ -18,6 +18,7 @@ const book = (barcode: string): MediaItem => ({ barcode, title: `Book ${barcode}
 function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 	let listener: RFIDEventCallback | undefined;
 	let view!: BorrowView;
+	let warning: string | null = null;
 	const outcomes = [...restored];
 	const lookup = vi.fn<(barcode: string, refresh?: boolean) => Promise<MediaItem | null>>(
 		async (barcode) => book(barcode)
@@ -32,7 +33,7 @@ function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 		autoBorrow,
 		lookup,
 		borrow,
-		getWarning: () => null,
+		getWarning: () => warning,
 		onChange: (next) => (view = next),
 		onDetection: () => {},
 		onOutcome: (outcome) => {
@@ -60,6 +61,7 @@ function kiosk(autoBorrow?: boolean, restored: SessionItem[] = []) {
 		outcomes,
 		showSummary,
 		stop,
+		setWarning: (next: string | null) => (warning = next),
 		get view() {
 			return view;
 		},
@@ -460,6 +462,7 @@ it.each([true, false])(
 		const key = terminal.row('101').key;
 		if (!auto) void terminal.workflow.borrowOne(key);
 		terminal.emit('removed', '101');
+		expect(terminal.row('101')).toMatchObject({ key, status: 'lending' });
 		terminal.emit('added', '101', true, 'replacement');
 		terminal.emit('unstable', '101', false, 'ambiguous');
 		loan.resolve({ ok: true });
@@ -486,6 +489,27 @@ it.each([true, false])(
 );
 
 describe('automatic Borrow', () => {
+	it('clears only the lifted book after a pre-submission warning and can borrow it on re-detection', async () => {
+		const terminal = kiosk();
+		const warning = 'Checkout unavailable';
+		terminal.setWarning(warning);
+		terminal.emit('added', '101');
+		terminal.emit('added', '202');
+		await settle();
+
+		terminal.emit('unstable', '101');
+		expect(terminal.row('101')).toMatchObject({ status: 'failed', message: warning });
+		expect(terminal.borrow).not.toHaveBeenCalled();
+		terminal.emit('removed', '101');
+		expect(terminal.view.rows.map((row) => row.rfidData.mediaId)).toEqual(['202']);
+
+		terminal.setWarning(null);
+		terminal.emit('added', '101');
+		await settle();
+		expect(terminal.borrow.mock.calls).toEqual([['101']]);
+		expect(terminal.row('101').status).toBe('success');
+	});
+
 	it.each(['added', 'stable'] as const)(
 		'discards the old barcode lookup and waits for %s',
 		async (trigger) => {

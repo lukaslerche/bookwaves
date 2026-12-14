@@ -59,7 +59,8 @@ type Options = {
 
 const localized = (key?: string) =>
 	key ? (m as unknown as Record<string, () => string>)[key]?.() : undefined;
-const reviewing = (row: Row) => !row.outcome && !row.returning && !row.blocked;
+const unsubmitted = (row: Row) => !row.outcome && !row.returning;
+const reviewing = (row: Row) => unsubmitted(row) && !row.blocked;
 
 export function createReturnWorkflow(options: Options) {
 	const manual = options.autoReturn === false;
@@ -125,19 +126,13 @@ export function createReturnWorkflow(options: Options) {
 	function observe(event: RFIDEvent) {
 		const { previous, current, automaticTrigger } = presentations.observe(event);
 		const autoTrigger = !manual && automaticTrigger;
+		const matchesRow = event.type === 'removed' ? unsubmitted : reviewing;
 		let pending =
-			previous && orderedRows().find((row) => row.presentation === previous && reviewing(row));
+			previous && orderedRows().find((row) => row.presentation === previous && matchesRow(row));
 		if (pending && (previous !== current || (autoTrigger && !sameTerminal(pending)))) {
 			rows.delete(pending.key);
 			pending = undefined;
 		}
-		
-		// Handle explicit departure events - if event.type is 'removed' and there was a previous item
-		if (event.type === 'removed' && previous) {
-			clientLogger.info('Borrow workflow: Item removed from detection area, triggering refresh');
-			publish();
-		}
-
 		if (current) {
 			if (pending) {
 				pending.tag = current.tag;

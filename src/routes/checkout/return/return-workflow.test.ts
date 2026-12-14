@@ -21,6 +21,7 @@ function kiosk(autoReturn?: boolean) {
 	let listener: RFIDEventCallback | undefined;
 	let view: ReturnView;
 	let context = terminal;
+	let warning: string | null = null;
 	const stop = vi.fn(() => (listener = undefined));
 	const lookup = vi.fn<
 		(barcode: string, context?: CheckoutContext, refresh?: boolean) => Promise<MediaItem | null>
@@ -36,7 +37,7 @@ function kiosk(autoReturn?: boolean) {
 	const workflow = createReturnWorkflow({
 		autoReturn,
 		getContext: () => context,
-		getWarning: () => null,
+		getWarning: () => warning,
 		lookup,
 		submit,
 		onChange: (next) => (view = next),
@@ -63,6 +64,7 @@ function kiosk(autoReturn?: boolean) {
 			return view;
 		},
 		setTerminal: (next: typeof terminal) => (context = next),
+		setWarning: (next: string | null) => (warning = next),
 		emitTag(type: RFIDEventType, item: RFIDData) {
 			listener?.({ type, item });
 		},
@@ -75,6 +77,30 @@ function kiosk(autoReturn?: boolean) {
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe('automatic Return', () => {
+	it('clears only the lifted book after a pre-submission warning and can return it on re-detection', async () => {
+		const desk = kiosk();
+		const warning = 'Checkout unavailable';
+		desk.setWarning(warning);
+		desk.emit('added');
+		desk.emit('added', 'other');
+		await settle();
+
+		desk.emit('unstable');
+		expect(desk.view.rows.find((row) => row.tag.mediaId === 'book')).toMatchObject({
+			status: 'failed',
+			message: warning
+		});
+		expect(desk.submit).not.toHaveBeenCalled();
+		desk.emit('removed');
+		expect(desk.view.rows.map((row) => row.tag.mediaId)).toEqual(['other']);
+
+		desk.setWarning(null);
+		desk.emit('added');
+		await settle();
+		expect(desk.submit.mock.calls).toEqual([['book', terminal]]);
+		expect(desk.view.rows[0]).toMatchObject({ status: 'success', directive: transitCart });
+	});
+
 	it.each(['lookup-first', 'stable-first', 'legacy-added'])(
 		'returns and secures once (%s)',
 		async (ordering) => {
@@ -109,6 +135,7 @@ describe('automatic Return', () => {
 		await settle();
 		const key = desk.view.rows[0].key;
 		desk.emit('removed');
+		expect(desk.view.rows[0]).toMatchObject({ key, status: 'returning' });
 		desk.emit('added', 'book', true, 'replacement');
 		pending.resolve({ ok: true, directive: transitCart });
 		await settle();
