@@ -2,7 +2,7 @@
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
 	import { createLoginInactivity } from '#lib/client/login-inactivity.js';
-	import { loginUser } from '#lib/lms/lms.remote.js';
+	import { loginUser, checkIfUserActive } from '#lib/lms/lms.remote.js';
 	import { validateLoginScanRemote } from '#lib/auth/validate.remote.js';
 	import { setAuthUser } from '#lib/stores/auth.js';
 	import { CircleX } from '@lucide/svelte';
@@ -28,6 +28,7 @@
 		topAlignedModal?: boolean;
 		suppressIdentifierKeyboard?: boolean;
 		idleTimeoutSeconds?: number;
+        blockInactiveUsers?: boolean;
 	}
 
 	let {
@@ -38,6 +39,7 @@
 		scannerFocusAssist = false,
 		topAlignedModal = false,
 		suppressIdentifierKeyboard = false,
+        blockInactiveUsers = false,
 		idleTimeoutSeconds
 	}: Props = $props();
 	let countdownSeconds = $state<number | undefined>(undefined);
@@ -327,6 +329,17 @@
 				if (closed) return;
 
 				if (success) {
+                    if (blockInactiveUsers) {
+                        const userIsActive = await checkIfUserActive({ user: normalizedUsername});
+                        if (!userIsActive) {
+                            clientLogger.debug({ user: normalizedUsername }, 'User is not active');
+                            errorMessage = m.user_inactive();
+                            if (shouldAutoRestartScanner) void startScanner();
+                            isLoading = false;
+                            recoverFromFailedLogin(normalizedUsername);
+                            return;
+                        }
+                    }
 					closeLogin();
 					setAuthUser(normalizedUsername);
 					onSuccess();

@@ -163,6 +163,7 @@ export interface CheckoutConfig {
 	idle_timeout_seconds: number;
 	profiles?: CheckoutProfileConfig[];
 	no_media_found_image?: string;
+    block_inactive_users?: boolean;
 }
 
 export interface ThemeGradientConfig {
@@ -236,6 +237,7 @@ export const DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS = 60;
 const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	auto_borrow: true,
 	auto_return: true,
+    block_inactive_users: false,
 	security_sync: 'off',
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
@@ -749,6 +751,7 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 	return {
 		auto_borrow: data.checkout?.auto_borrow !== false,
 		auto_return: data.checkout?.auto_return !== false,
+        block_inactive_users: data.checkout?.block_inactive_users,
 		security_sync: security_sync === 'observe' || security_sync === 'sync' ? security_sync : 'off',
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),

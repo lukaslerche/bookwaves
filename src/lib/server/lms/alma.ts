@@ -56,7 +56,8 @@ const ValueLinkSchema = v.object({
 export const UserSchema = v.object({
 	full_name: v.string(),
 	fees: v.optional(ValueLinkSchema),
-	loans: v.optional(ValueLinkSchema)
+	loans: v.optional(ValueLinkSchema),
+    status: v.string()
 });
 
 type AlmaUserData = v.InferOutput<typeof UserSchema> & {
@@ -1269,6 +1270,34 @@ export class AlmaLMS implements LibraryManagementSystem {
 		this.currentUserId = trimmedUser;
 		return true;
 	}
+
+    async checkIfUserActive(user: string): Promise<boolean> {
+        let res: Response;
+        const expandedParams = new URLSearchParams(this.params.toString());
+
+        try {
+            res = await fetch(
+                `${this.apiUrl}users/${encodeURIComponent(user)}?` +
+                    expandedParams.toString()
+            );
+        } catch {
+            throw new Error('Network error while fetching user blocks');
+        }
+
+        if (!res.ok) {
+            throw new Error('Error fetching user blocks: ' + res.statusText);
+        }
+
+        const userData = await res.json();
+        const parsed = v.safeParse(UserSchema, userData);
+
+        if (!parsed.success) {
+            throw new Error('Invalid user data format');
+        }
+
+        const status = parsed.output.status;
+        return status === "ACTIVE";
+    }
 
 	async loginUser(user: string, loginSecret?: string): Promise<boolean> {
 		const trimmedUser = user?.trim();

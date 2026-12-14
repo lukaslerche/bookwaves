@@ -12,6 +12,7 @@ export const load = (async ({ cookies }) => {
 	let loginHelpImage: LoginHelpImageConfig | undefined;
 	let scannerFocusAssist = false;
 	let topAlignedModal = false;
+    let blockInactiveUsers: boolean = false;
 
 	try {
 		const config = getConfig();
@@ -19,6 +20,7 @@ export const load = (async ({ cookies }) => {
 		loginHelpImage = config.login?.login_help_image;
 		scannerFocusAssist = config.login?.scanner_focus_assist ?? false;
 		topAlignedModal = config.login?.top_aligned_modal ?? false;
+        blockInactiveUsers = config.checkout?.block_inactive_users ?? false;
 	} catch (error) {
 		logger.error({ err: error }, 'Failed to load login config; defaulting to username/password');
 	}
@@ -31,6 +33,7 @@ export const load = (async ({ cookies }) => {
 			authUser: null,
 			requiresAuth: true,
 			loginMode,
+            blockInactiveUsers,
 			loginHelpImage,
 			scannerFocusAssist,
 			topAlignedModal
@@ -48,6 +51,7 @@ export const load = (async ({ cookies }) => {
 			authUser: null,
 			requiresAuth: true,
 			loginMode,
+            blockInactiveUsers,
 			loginHelpImage,
 			scannerFocusAssist,
 			topAlignedModal
@@ -62,6 +66,7 @@ export const load = (async ({ cookies }) => {
 			authUser: userId,
 			requiresAuth: false,
 			loginMode,
+            blockInactiveUsers,
 			loginHelpImage,
 			scannerFocusAssist,
 			topAlignedModal
@@ -75,6 +80,7 @@ export const load = (async ({ cookies }) => {
 			authUser: null,
 			requiresAuth: true,
 			loginMode,
+            blockInactiveUsers,
 			loginHelpImage,
 			scannerFocusAssist,
 			topAlignedModal

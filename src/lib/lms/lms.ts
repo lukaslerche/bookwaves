@@ -125,6 +125,7 @@ export interface CheckoutContext {
 export type BookInfoObservationLookup = { includeLoanEvidence: boolean };
 
 export interface LibraryManagementSystem {
+    checkIfUserActive(user: string): Promise<boolean>;
 	loginUser(user: string, loginSecret?: string): Promise<boolean>;
 	resumeUserSession(user: string): Promise<boolean>;
 	getAccount(): Promise<{ name: string; fees: number; loans: number }>;

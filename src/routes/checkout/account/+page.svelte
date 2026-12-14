@@ -161,6 +161,7 @@
 		topAlignedModal={data.topAlignedModal}
 		suppressIdentifierKeyboard={data.suppressIdentifierKeyboard}
 		idleTimeoutSeconds={data.loginIdleTimeoutSeconds}
+        blockInactiveUsers={data.blockInactiveUsers}
 	/>
 {:else}
 	<div class="app-page-bg-checkout min-h-screen p-8">
