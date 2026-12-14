@@ -134,6 +134,13 @@ export function createBorrowWorkflow(options: Options) {
 		const pending =
 			previous && visibleRows().find((row) => row.presentation === previous && reviewing(row));
 		if (pending && previous !== current) rows.delete(pending.key);
+		
+		// Handle explicit departure events - if event.type is 'removed' and there was a previous item
+		if (event.type === 'removed' && previous) {
+			clientLogger.info('Borrow workflow: Item removed from detection area, triggering refresh');
+			publish();
+		}
+
 		const autoTrigger = !manual && automaticTrigger;
 		if (current) {
 			if (pending && previous === current) {
