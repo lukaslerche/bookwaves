@@ -4,19 +4,19 @@
 	import { BookDown, BookUp, User, BookSearch } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
-    import type { LayoutProps } from './$types';
+	import type { PageProps } from './$types';
 
-    let { children, data }: LayoutProps = $props();
-    let showAccountInfo = $derived(data.checkoutConfig?.showAccountInfo);
-    let showBookInfo = $derived(data.checkoutConfig?.showBookInfo);
-    let numCards = $derived(2 + (showBookInfo ? 1 : 0) + (showAccountInfo ? 1 : 0));
+	let { data }: PageProps = $props();
+	let showAccountInfo = $derived(data.checkoutConfig?.showAccountInfo);
+	let showBookInfo = $derived(data.checkoutConfig?.showBookInfo);
+	let numCards = $derived(2 + (showBookInfo ? 1 : 0) + (showAccountInfo ? 1 : 0));
 
-    const gridColsMap: Record<number, string> = {
-        2: 'lg:grid-cols-2',
-        3: 'lg:grid-cols-3',
-        4: 'lg:grid-cols-4'
-    };
-    
+	const gridColsMap: Record<number, string> = {
+		2: 'lg:grid-cols-2',
+		3: 'lg:grid-cols-3',
+		4: 'lg:grid-cols-4'
+	};
+
 	// Get current query string to preserve reader config
 	let queryString = $derived(page.url.search);
 	let checkoutIconThemeStyle = $derived(
@@ -33,7 +33,7 @@
 	<PageHeader showLogo />
 
 	<nav
-        class="grid w-full max-w-6xl grid-cols-1 gap-8 {gridColsMap[numCards]}"
+		class="grid w-full max-w-6xl grid-cols-1 gap-8 {gridColsMap[numCards]}"
 		style={checkoutIconThemeStyle}
 	>
 		<NavigationCard
@@ -53,27 +53,27 @@
 			iconColorValue="var(--bw-checkout-icon-return)"
 			size="large"
 		/>
-        
-        {#if showAccountInfo }
-		<NavigationCard
-			href="/checkout/account"
-			query={queryString}
-			title={m.account_label()}
-			icon={User}
-			iconColorValue="var(--bw-checkout-icon-account)"
-			size="large"
-		/>
-        {/if}
 
-        {#if showBookInfo }
-		<NavigationCard
-			href="/checkout/list"
-			query={queryString}
-			title={m.list_label()}
-			icon={BookSearch}
-			iconColorValue="var(--bw-checkout-icon-list)"
-			size="large"
-		/>
-        {/if}
+		{#if showAccountInfo}
+			<NavigationCard
+				href="/checkout/account"
+				query={queryString}
+				title={m.account_label()}
+				icon={User}
+				iconColorValue="var(--bw-checkout-icon-account)"
+				size="large"
+			/>
+		{/if}
+
+		{#if showBookInfo}
+			<NavigationCard
+				href="/checkout/list"
+				query={queryString}
+				title={m.list_label()}
+				icon={BookSearch}
+				iconColorValue="var(--bw-checkout-icon-list)"
+				size="large"
+			/>
+		{/if}
 	</nav>
 </div>

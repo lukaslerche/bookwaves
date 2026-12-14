@@ -163,8 +163,8 @@ export interface CheckoutConfig {
 	idle_timeout_seconds: number;
 	profiles?: CheckoutProfileConfig[];
 	no_media_found_image?: string;
-  show_account_info?: boolean;
-  show_book_info?: boolean;
+	show_book_info?: boolean;
+	show_account_info?: boolean;
 	block_blocked_users?: boolean;
 }
 
@@ -240,8 +240,8 @@ const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	auto_borrow: true,
 	auto_return: true,
 	security_sync: 'off',
-    show_book_info: false,
-    show_account_info: false,
+	show_book_info: true,
+	show_account_info: true,
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
 	block_blocked_users: false,
@@ -762,8 +762,8 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 		auto_borrow: data.checkout?.auto_borrow !== false,
 		auto_return: data.checkout?.auto_return !== false,
 		security_sync: security_sync === 'observe' || security_sync === 'sync' ? security_sync : 'off',
-        show_account_info: data.checkout?.show_account_info,
-        show_book_info: data.checkout?.show_book_info,
+		show_book_info: data.checkout?.show_book_info !== false,
+		show_account_info: data.checkout?.show_account_info !== false,
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),
 		block_blocked_users,
