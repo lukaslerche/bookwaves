@@ -48,6 +48,27 @@ interface AlmaLmsOptions {
 	coverImageProvider?: CoverImageProvider;
 }
 
+const UserBlockSchema = v.object({
+    block_type: v.object({ value: v.string(), desc: v.string() }),
+    block_description: v.object({ value: v.string(), desc: v.string() }),
+    block_status: v.string(),
+    block_note: v.nullish(v.string()),
+    created_by: v.string(),
+    created_date: v.string(),
+    segment_type: v.string(),
+});
+
+type UserBlock = v.InferOutput<typeof UserBlockSchema>;
+
+const FirstActiveBlockSchema = v.pipe(
+    v.object({
+        user_block: v.nullish(v.array(UserBlockSchema), []),
+    }),
+    v.transform((data): UserBlock | undefined =>
+        data.user_block.find((block) => block.block_status === 'ACTIVE')
+    )
+);
+
 const ValueLinkSchema = v.object({
 	value: v.number(),
 	link: v.string()
@@ -1269,6 +1290,40 @@ export class AlmaLMS implements LibraryManagementSystem {
 		this.currentUserId = trimmedUser;
 		return true;
 	}
+
+    async checkIfUserBlocked(user: string): Promise<boolean> {
+        let res: Response;
+        const expandedParams = new URLSearchParams(this.params.toString());
+        expandedParams.append('view', 'full');
+
+        try {
+            res = await fetch(
+                `${this.apiUrl}users/${encodeURIComponent(user)}?` +
+                    expandedParams.toString()
+            );
+        } catch {
+            throw new Error('Network error while fetching user blocks');
+        }
+
+        if (!res.ok) {
+            throw new Error('Error fetching user blocks: ' + res.statusText);
+        }
+
+        const userData = await res.json();
+        const parsed = v.safeParse(FirstActiveBlockSchema, userData);
+
+        if (!parsed.success) {
+            throw new Error('Invalid user blocks format');
+        }
+        const activeBlock = parsed.output;
+        logger.debug({activeBlock}, 'Active block');
+
+        if (activeBlock) {
+            return true;
+        }
+
+        return false;
+    }
 
 	async loginUser(user: string, loginSecret?: string): Promise<boolean> {
 		const trimmedUser = user?.trim();

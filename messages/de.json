@@ -276,5 +276,6 @@
 	"epc_label": "EPC: {epc}",
 	"barcode_label": "Barcode: {barcode}",
 	"filter_readers": "Lesegeräte filtern...",
+    "user_blocked": "Konto gesperrt",
 	"na": "k. A."
 }

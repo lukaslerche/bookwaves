@@ -12,6 +12,7 @@ export const load = (async ({ cookies }) => {
 	let loginHelpImage: LoginHelpImageConfig | undefined;
 	let scannerFocusAssist = false;
 	let topAlignedModal = false;
+    let blockBlockedUsers = false;
 
 	try {
 		const config = getConfig();
@@ -19,6 +20,7 @@ export const load = (async ({ cookies }) => {
 		loginHelpImage = config.login?.login_help_image;
 		scannerFocusAssist = config.login?.scanner_focus_assist ?? false;
 		topAlignedModal = config.login?.top_aligned_modal ?? false;
+        blockBlockedUsers = config.checkout?.block_blocked_users ?? false;
 	} catch (error) {
 		logger.error({ err: error }, 'Failed to load login config; defaulting to username/password');
 	}
@@ -36,6 +38,7 @@ export const load = (async ({ cookies }) => {
 			requiresAuth: true,
 			loginMode,
 			loginHelpImage,
+            blockBlockedUsers,
 			scannerFocusAssist,
 			topAlignedModal
 		};
@@ -56,6 +59,7 @@ export const load = (async ({ cookies }) => {
 			authUser: null,
 			requiresAuth: true,
 			loginMode,
+            blockBlockedUsers,
 			loginHelpImage,
 			scannerFocusAssist,
 			topAlignedModal
@@ -88,6 +92,7 @@ export const load = (async ({ cookies }) => {
 			requiresAuth: false,
 			loginMode,
 			loginHelpImage,
+            blockBlockedUsers,
 			scannerFocusAssist,
 			topAlignedModal
 		};
@@ -105,6 +110,7 @@ export const load = (async ({ cookies }) => {
 			requiresAuth: true,
 			loginMode,
 			loginHelpImage,
+            blockBlockedUsers,
 			scannerFocusAssist,
 			topAlignedModal
 		};

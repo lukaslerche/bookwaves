@@ -58,6 +58,15 @@ export const getFees = query(async (): Promise<LmsFee[]> => {
 	return lms.getFees();
 });
 
+export const checkIfUserBlocked = command(
+    v.object({ user: v.string() }),
+    async ({ user }) => {
+        const normalizedUser = user.trim();
+        const isBlocked = await lms.checkIfUserBlocked(normalizedUser);
+        return isBlocked;
+    }
+)
+
 export const loginUser = command(
 	v.object({
 		user: v.string(),
