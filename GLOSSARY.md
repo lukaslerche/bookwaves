@@ -48,6 +48,9 @@ _Avoid_: password-or-pin value, PIN/password credential
 A login mode where the submitted login secret is first compared with the user's Alma PIN and, if that fails, used for Alma password authentication.
 _Avoid_: username-password login, PIN login
 
+**Active Alma user block**:
+A restriction recorded against a library user that Alma currently marks active. BookWaves does not distinguish reasons for an active block when deciding whether to start a Checkout session.
+
 **Active user session**:
 The currently logged-in library user on a kiosk device. The session may be resumed from the auth cookie after a browser reload, regardless of the login mode that created it.
 _Avoid_: cached login, remembered username

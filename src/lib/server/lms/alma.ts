@@ -48,6 +48,16 @@ interface AlmaLmsOptions {
 	coverImageProvider?: CoverImageProvider;
 }
 
+const UserBlockSchema = v.object({
+	block_status: v.pipe(v.string(), v.toUpperCase(), v.picklist(['ACTIVE', 'INACTIVE']))
+});
+
+const UserBlocksSchema = v.union([
+	v.object({ user_block: v.array(v.unknown()) }),
+	// If Alma omits an empty block list, still require a recognizable user response.
+	v.object({ full_name: v.string(), user_block: v.nullish(v.null()) })
+]);
+
 const ValueLinkSchema = v.object({
 	value: v.number(),
 	link: v.string()
@@ -1268,6 +1278,26 @@ export class AlmaLMS implements LibraryManagementSystem {
 
 		this.currentUserId = trimmedUser;
 		return true;
+	}
+
+	async checkIfUserBlocked(user: string): Promise<boolean> {
+		const params = new URLSearchParams(this.params);
+		params.set('view', 'full');
+		params.set('user_id_type', 'all_unique');
+		const response = await fetch(`${this.apiUrl}users/${encodeURIComponent(user)}?${params}`);
+		if (!response.ok) throw new Error('Unable to fetch Alma user blocks');
+
+		const parsed = v.safeParse(UserBlocksSchema, await response.json());
+		if (!parsed.success) throw new Error('Invalid Alma user blocks response');
+
+		let hasUnreadableBlock = false;
+		for (const block of parsed.output.user_block ?? []) {
+			const parsedBlock = v.safeParse(UserBlockSchema, block);
+			if (!parsedBlock.success) hasUnreadableBlock = true;
+			else if (parsedBlock.output.block_status === 'ACTIVE') return true;
+		}
+		if (hasUnreadableBlock) throw new Error('Invalid Alma user block status');
+		return false;
 	}
 
 	async loginUser(user: string, loginSecret?: string): Promise<boolean> {

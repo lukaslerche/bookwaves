@@ -49,14 +49,17 @@
 
 	const handleLogin = async () => {
 		await run('login', async () => {
-			const ok = await lms.loginUser({ user: username, loginSecret: loginSecret || undefined });
+			const ok = await lms.adminLoginUser({
+				user: username,
+				loginSecret: loginSecret || undefined
+			});
 			loginStatus = ok ? `${m.logged_in_as()} ${username}` : m.login_failed();
 		});
 	};
 
 	const handleLogout = async () => {
 		await run('logout', async () => {
-			await lms.logoutUser();
+			await lms.adminLogoutUser();
 			loginStatus = m.logged_out();
 			accountResult = '';
 			mediaResult = null;
@@ -70,7 +73,7 @@
 	const handleAccount = async () => {
 		await run('account', async () => {
 			try {
-				const account = await lms.getAccount();
+				const account = await lms.adminGetAccount();
 				accountResult = JSON.stringify(account, null, 2);
 			} catch (error) {
 				clientLogger.error(error);
@@ -87,7 +90,7 @@
 
 	const handleLend = async () => {
 		await run('lend', async () => {
-			const result = await lms.borrowItem({
+			const result = await lms.adminBorrowItem({
 				barcode: mediaId,
 				context: { library, circDesk }
 			});
@@ -103,7 +106,7 @@
 
 	const handleReturn = async () => {
 		await run('return', async () => {
-			const result = await lms.returnItem({
+			const result = await lms.adminReturnItem({
 				barcode: mediaId,
 				context: { library, circDesk }
 			});

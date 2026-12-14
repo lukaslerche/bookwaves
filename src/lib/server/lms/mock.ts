@@ -330,15 +330,20 @@ function getMockReturnDirective(item: MediaItem): LmsReturnDirective {
 	};
 }
 
+// The mock catalog, like Alma's, is shared by clients with separate user sessions.
+const mediaDatabase: Map<string, MockMediaItem> = new Map(
+	mockMediaItems.map(([barcode, item]) => [barcode, cloneMockMediaItem(item)])
+);
+
 export function createMockLMS({
 	coverImageProvider
 }: MockLmsOptions = {}): LibraryManagementSystem {
-	const mediaDatabase: Map<string, MockMediaItem> = new Map(
-		mockMediaItems.map(([barcode, item]) => [barcode, cloneMockMediaItem(item)])
-	);
 	let currentUser: string | null = null;
 
 	return {
+		async checkIfUserBlocked(): Promise<boolean> {
+			return false;
+		},
 		async loginUser(user: string /*, loginSecret?: string*/): Promise<boolean> {
 			// Accept any username, login secret is optional in mock mode.
 			if (user) {

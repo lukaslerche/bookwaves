@@ -323,17 +323,28 @@
 				const payload = requiresLoginSecret
 					? { user: normalizedUsername, loginSecret }
 					: { user: normalizedUsername };
-				const success = await loginUser(payload);
+				const result = await loginUser(payload);
 				if (closed) return;
 
-				if (success) {
+				if (result === 'success') {
 					closeLogin();
 					setAuthUser(normalizedUsername);
 					onSuccess();
-				} else {
-					errorMessage = m.login_failed_please_try_again();
-					recoverFromFailedLogin(normalizedUsername);
+					return;
 				}
+
+				switch (result) {
+					case 'blocked':
+						errorMessage = m.user_blocked();
+						break;
+					case 'unavailable':
+						errorMessage = m.an_error_occurred_please_try_again();
+						break;
+					case 'invalid':
+						errorMessage = m.login_failed_please_try_again();
+						break;
+				}
+				recoverFromFailedLogin(normalizedUsername);
 			});
 		} catch (error) {
 			if (closed) return;

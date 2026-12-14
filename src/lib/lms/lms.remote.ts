@@ -8,10 +8,15 @@ import type {
 	LmsPickup,
 	LmsRequest
 } from './lms';
-//import * as serverLms from '#lib/server/lms';
-import { getLms } from '../server/lms/resolve';
+import { createLms, getLms } from '../server/lms/resolve';
 import * as v from 'valibot';
-import { AUTH_COOKIE_NAME, clearAuthCookie, setAuthCookie } from '#lib/server/auth-cookies.js';
+import {
+	ADMIN_LMS_COOKIE_NAME,
+	AUTH_COOKIE_NAME,
+	clearAuthCookie,
+	getAuthUserFromCookies,
+	setAuthCookie
+} from '#lib/server/auth-cookies.js';
 import { logger } from '#lib/server/logger.js';
 import { getConfig } from '#lib/server/config.js';
 
@@ -58,27 +63,61 @@ export const getFees = query(async (): Promise<LmsFee[]> => {
 	return lms.getFees();
 });
 
-export const loginUser = command(
-	v.object({
-		user: v.string(),
-		loginSecret: v.optional(v.string())
-	}),
-	async ({ user, loginSecret }) => {
-		const normalizedUser = user.trim();
-		const ok = await lms.loginUser(normalizedUser, loginSecret);
-		const event = getRequestEvent();
+const LoginSchema = v.object({
+	user: v.string(),
+	loginSecret: v.optional(v.string())
+});
 
-		if (event) {
-			if (ok) {
-				setAuthCookie(event.cookies, normalizedUser, event.url);
-			} else {
-				clearAuthCookie(event.cookies, event.url);
-			}
-		}
-
-		return ok;
+export const loginUser = command(LoginSchema, async ({ user, loginSecret }) => {
+	const { cookies, url } = getRequestEvent();
+	const normalizedUser = user.trim();
+	// Validate on a separate client: LMS login sets its current user even before the block check.
+	const attempt = createLms();
+	if (!(await attempt.loginUser(normalizedUser, loginSecret))) {
+		clearAuthCookie(cookies, url);
+		await lms.logoutUser();
+		return 'invalid' as const;
 	}
-);
+
+	if (getConfig().checkout?.block_blocked_users === true) {
+		try {
+			if (await attempt.checkIfUserBlocked(normalizedUser)) return 'blocked' as const;
+		} catch {
+			logger.warn('Unable to verify Alma user blocks during Checkout login');
+			return 'unavailable' as const;
+		}
+	}
+
+	setAuthCookie(cookies, normalizedUser, url);
+	return 'success' as const;
+});
+
+// Diagnostics have their own cookie and restore it only onto an isolated client.
+async function adminDiagnosticLms() {
+	const diagnostic = createLms();
+	const user = getAuthUserFromCookies(getRequestEvent().cookies, ADMIN_LMS_COOKIE_NAME);
+	if (user) await diagnostic.resumeUserSession(user);
+	return diagnostic;
+}
+
+export const adminLoginUser = command(LoginSchema, async ({ user, loginSecret }) => {
+	const { cookies, url } = getRequestEvent();
+	const normalizedUser = user.trim();
+	const ok = await createLms().loginUser(normalizedUser, loginSecret);
+	if (ok) {
+		setAuthCookie(cookies, normalizedUser, url, ADMIN_LMS_COOKIE_NAME);
+	} else {
+		clearAuthCookie(cookies, url, ADMIN_LMS_COOKIE_NAME);
+	}
+	return ok;
+});
+
+export const adminLogoutUser = command(() => {
+	const { cookies, url } = getRequestEvent();
+	clearAuthCookie(cookies, url, ADMIN_LMS_COOKIE_NAME);
+});
+
+export const adminGetAccount = query(async () => (await adminDiagnosticLms()).getAccount());
 
 export const resumeCurrentUserSession = command(async () =>
 	Boolean(await resumeUserFromCookie({ clearStaleCookie: true }))
@@ -118,28 +157,35 @@ export const getItem = query(
 	}
 );
 
-export const borrowItem = command(
-	CheckoutCommandSchema,
-	async ({ barcode, context }): Promise<LmsActionResult> => {
-		await resumeUserFromCookie({ clearStaleCookie: true });
-		try {
-			return await lms.borrowItem(barcode, context);
-		} catch (error) {
-			logger.error({ err: error, barcode }, 'Borrow item command failed');
-			return { ok: false, reason: 'Unexpected error while borrowing item' };
-		}
+async function circulateItem(
+	client: LibraryManagementSystem,
+	action: 'borrow' | 'return',
+	{ barcode, context }: v.InferOutput<typeof CheckoutCommandSchema>
+): Promise<LmsActionResult> {
+	try {
+		return action === 'borrow'
+			? await client.borrowItem(barcode, context)
+			: await client.returnItem(barcode, context);
+	} catch (error) {
+		logger.error({ err: error, barcode, action }, 'Circulation command failed');
+		return { ok: false, reason: `Unexpected error while ${action}ing item` };
 	}
+}
+
+export const borrowItem = command(CheckoutCommandSchema, async (input) => {
+	await resumeUserFromCookie({ clearStaleCookie: true });
+	return circulateItem(lms, 'borrow', input);
+});
+
+export const returnItem = command(CheckoutCommandSchema, async (input) => {
+	await resumeUserFromCookie({ clearStaleCookie: true });
+	return circulateItem(lms, 'return', input);
+});
+
+export const adminBorrowItem = command(CheckoutCommandSchema, async (input) =>
+	circulateItem(await adminDiagnosticLms(), 'borrow', input)
 );
 
-export const returnItem = command(
-	CheckoutCommandSchema,
-	async ({ barcode, context }): Promise<LmsActionResult> => {
-		await resumeUserFromCookie({ clearStaleCookie: true });
-		try {
-			return await lms.returnItem(barcode, context);
-		} catch (error) {
-			logger.error({ err: error, barcode }, 'Return item command failed');
-			return { ok: false, reason: 'Unexpected error while returning item' };
-		}
-	}
+export const adminReturnItem = command(CheckoutCommandSchema, async (input) =>
+	circulateItem(await adminDiagnosticLms(), 'return', input)
 );
