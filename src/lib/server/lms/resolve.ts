@@ -6,8 +6,11 @@ import { AlmaLMS } from './alma';
 let cached: LibraryManagementSystem | null = null;
 
 export function getLms(): LibraryManagementSystem {
-	if (cached) return cached;
+	return (cached ??= createLms());
+}
 
+// Login attempts and diagnostic requests must not mutate the shared Checkout user.
+export function createLms(): LibraryManagementSystem {
 	const { lms: lmsConfig, login, checkout } = getConfig();
 	const coverImageProvider = lmsConfig.cover_image_provider;
 
@@ -15,17 +18,13 @@ export function getLms(): LibraryManagementSystem {
 		if (!lmsConfig.api_key) {
 			throw new Error('Missing Alma API key in configuration (lms.api_key)');
 		}
-		cached = new AlmaLMS({
+		return new AlmaLMS({
 			apiKey: lmsConfig.api_key,
 			pinLogin: login?.mode === 'username_password_or_pin',
 			checkoutProfiles: checkout?.profiles,
 			coverImageProvider
 		});
-		return cached;
 	}
 
-	cached = createMockLMS({
-		coverImageProvider
-	});
-	return cached;
+	return createMockLMS({ coverImageProvider });
 }

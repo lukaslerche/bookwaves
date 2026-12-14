@@ -49,25 +49,14 @@ interface AlmaLmsOptions {
 }
 
 const UserBlockSchema = v.object({
-    block_type: v.object({ value: v.string(), desc: v.string() }),
-    block_description: v.object({ value: v.string(), desc: v.string() }),
-    block_status: v.string(),
-    block_note: v.nullish(v.string()),
-    created_by: v.string(),
-    created_date: v.string(),
-    segment_type: v.string(),
+	block_status: v.pipe(v.string(), v.toUpperCase(), v.picklist(['ACTIVE', 'INACTIVE']))
 });
 
-type UserBlock = v.InferOutput<typeof UserBlockSchema>;
-
-const FirstActiveBlockSchema = v.pipe(
-    v.object({
-        user_block: v.nullish(v.array(UserBlockSchema), []),
-    }),
-    v.transform((data): UserBlock | undefined =>
-        data.user_block.find((block) => block.block_status === 'ACTIVE')
-    )
-);
+const UserBlocksSchema = v.union([
+	v.object({ user_block: v.array(v.unknown()) }),
+	// If Alma omits an empty block list, still require a recognizable user response.
+	v.object({ full_name: v.string(), user_block: v.nullish(v.null()) })
+]);
 
 const ValueLinkSchema = v.object({
 	value: v.number(),
@@ -1291,39 +1280,25 @@ export class AlmaLMS implements LibraryManagementSystem {
 		return true;
 	}
 
-    async checkIfUserBlocked(user: string): Promise<boolean> {
-        let res: Response;
-        const expandedParams = new URLSearchParams(this.params.toString());
-        expandedParams.append('view', 'full');
+	async checkIfUserBlocked(user: string): Promise<boolean> {
+		const params = new URLSearchParams(this.params);
+		params.set('view', 'full');
+		params.set('user_id_type', 'all_unique');
+		const response = await fetch(`${this.apiUrl}users/${encodeURIComponent(user)}?${params}`);
+		if (!response.ok) throw new Error('Unable to fetch Alma user blocks');
 
-        try {
-            res = await fetch(
-                `${this.apiUrl}users/${encodeURIComponent(user)}?` +
-                    expandedParams.toString()
-            );
-        } catch {
-            throw new Error('Network error while fetching user blocks');
-        }
+		const parsed = v.safeParse(UserBlocksSchema, await response.json());
+		if (!parsed.success) throw new Error('Invalid Alma user blocks response');
 
-        if (!res.ok) {
-            throw new Error('Error fetching user blocks: ' + res.statusText);
-        }
-
-        const userData = await res.json();
-        const parsed = v.safeParse(FirstActiveBlockSchema, userData);
-
-        if (!parsed.success) {
-            throw new Error('Invalid user blocks format');
-        }
-        const activeBlock = parsed.output;
-        logger.debug({activeBlock}, 'Active block');
-
-        if (activeBlock) {
-            return true;
-        }
-
-        return false;
-    }
+		let hasUnreadableBlock = false;
+		for (const block of parsed.output.user_block ?? []) {
+			const parsedBlock = v.safeParse(UserBlockSchema, block);
+			if (!parsedBlock.success) hasUnreadableBlock = true;
+			else if (parsedBlock.output.block_status === 'ACTIVE') return true;
+		}
+		if (hasUnreadableBlock) throw new Error('Invalid Alma user block status');
+		return false;
+	}
 
 	async loginUser(user: string, loginSecret?: string): Promise<boolean> {
 		const trimmedUser = user?.trim();

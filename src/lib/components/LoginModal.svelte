@@ -2,7 +2,7 @@
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
 	import IdleCountdownWarning from './IdleCountdownWarning.svelte';
 	import { createLoginInactivity } from '#lib/client/login-inactivity.js';
-	import { loginUser, checkIfUserBlocked } from '#lib/lms/lms.remote.js';
+	import { loginUser } from '#lib/lms/lms.remote.js';
 	import { validateLoginScanRemote } from '#lib/auth/validate.remote.js';
 	import { setAuthUser } from '#lib/stores/auth.js';
 	import { CircleX } from '@lucide/svelte';
@@ -28,7 +28,6 @@
 		topAlignedModal?: boolean;
 		suppressIdentifierKeyboard?: boolean;
 		idleTimeoutSeconds?: number;
-        blockBlockedUsers?: boolean;
 	}
 
 	let {
@@ -39,7 +38,6 @@
 		scannerFocusAssist = false,
 		topAlignedModal = false,
 		suppressIdentifierKeyboard = false,
-        blockBlockedUsers = false,
 		idleTimeoutSeconds
 	}: Props = $props();
 	let countdownSeconds = $state<number | undefined>(undefined);
@@ -325,28 +323,28 @@
 				const payload = requiresLoginSecret
 					? { user: normalizedUsername, loginSecret }
 					: { user: normalizedUsername };
-				const success = await loginUser(payload);
+				const result = await loginUser(payload);
 				if (closed) return;
 
-				if (success) {
-                    if (blockBlockedUsers) {
-                        const userIsBlocked = await checkIfUserBlocked({ user: normalizedUsername});
-                        if (userIsBlocked) {
-                            clientLogger.debug({ user: normalizedUsername }, 'User is blocked');
-                            errorMessage = m.user_blocked();
-                            if (shouldAutoRestartScanner) void startScanner();
-                            isLoading = false;
-                            recoverFromFailedLogin(normalizedUsername);
-                            return;
-                        }
-                    }
+				if (result === 'success') {
 					closeLogin();
 					setAuthUser(normalizedUsername);
 					onSuccess();
-				} else {
-					errorMessage = m.login_failed_please_try_again();
-					recoverFromFailedLogin(normalizedUsername);
+					return;
 				}
+
+				switch (result) {
+					case 'blocked':
+						errorMessage = m.user_blocked();
+						break;
+					case 'unavailable':
+						errorMessage = m.an_error_occurred_please_try_again();
+						break;
+					case 'invalid':
+						errorMessage = m.login_failed_please_try_again();
+						break;
+				}
+				recoverFromFailedLogin(normalizedUsername);
 			});
 		} catch (error) {
 			if (closed) return;

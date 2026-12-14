@@ -47,6 +47,12 @@ describe('parseConfigSource', () => {
 		expect(parseConfigSource(`${MINIMAL}${checkout}`).checkout?.security_sync).toBe(expected);
 	});
 
+	it.each(['"false"', 'null'])('rejects non-boolean block_blocked_users: %s', (value) => {
+		expect(() =>
+			parseConfigSource(`${MINIMAL}checkout: { block_blocked_users: ${value} }`)
+		).toThrow('checkout.block_blocked_users must be a boolean');
+	});
+
 	it('requires lms.type', () => {
 		expect(() => parseConfigSource('middleware_instances: []')).toThrow('lms.type is required');
 	});
