@@ -16,7 +16,6 @@
 
 	let detectedItems: Array<RFIDData> = $state([]);
 	const compact = $derived(data.gateConfig.compact);
-	const hasDetections = $derived(detectedItems.length > 0);
 	const hasSecuredItems = $derived(detectedItems.some((item) => item.secured));
 	const hasUnknownSecurity = $derived(
 		detectedItems.some((item) => typeof item.secured !== 'boolean')
@@ -26,6 +25,7 @@
 	let visibleItems = $derived(
 		showAllDetectedItems ? detectedItems : detectedItems.filter((item) => item.secured)
 	);
+	const hasDetections = $derived(visibleItems.length > 0);
 	let listTitle = $derived(showAllDetectedItems ? m.detected_items() : m.secured_items());
 	let emptyMessage = $derived(
 		showAllDetectedItems ? m.no_items_detected() : m.no_secured_items_detected()
