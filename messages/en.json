@@ -277,5 +277,7 @@
 	"barcode_label": "Barcode: {barcode}",
 	"filter_readers": "Filter readers...",
 	"user_blocked": "Account locked",
+    "user_inactive": "Account is inactive",
+    "fee_threshold_exceeded": "Fee threshold exceeded: {totalSum} EUR",
 	"na": "N/A"
 }

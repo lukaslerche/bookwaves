@@ -277,5 +277,6 @@
 	"barcode_label": "Barcode: {barcode}",
 	"filter_readers": "Lesegeräte filtern...",
 	"user_blocked": "Konto gesperrt",
+    "fee_threshold_exceeded": "Gebürenlimit erreicht: {totalSum} EUR",
 	"na": "k. A."
 }

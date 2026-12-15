@@ -341,9 +341,9 @@ export function createMockLMS({
 	let currentUser: string | null = null;
 
 	return {
-		async checkIfUserBlocked(): Promise<boolean> {
-			return false;
-		},
+        async performUserChecks(user: string, blockBlocked: boolean, blockInactive: boolean, feeBlockThreshold: number): Promise<string> {
+            return "";
+        },
 		async loginUser(user: string /*, loginSecret?: string*/): Promise<boolean> {
 			// Accept any username, login secret is optional in mock mode.
 			if (user) {

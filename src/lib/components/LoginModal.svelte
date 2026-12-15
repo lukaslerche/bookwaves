@@ -28,6 +28,7 @@
 		topAlignedModal?: boolean;
 		suppressIdentifierKeyboard?: boolean;
 		idleTimeoutSeconds?: number;
+        blockInactiveUsers?: boolean;
 	}
 
 	let {
@@ -38,6 +39,7 @@
 		scannerFocusAssist = false,
 		topAlignedModal = false,
 		suppressIdentifierKeyboard = false,
+        blockInactiveUsers = false,
 		idleTimeoutSeconds
 	}: Props = $props();
 	let countdownSeconds = $state<number | undefined>(undefined);
@@ -324,6 +326,7 @@
 					? { user: normalizedUsername, loginSecret }
 					: { user: normalizedUsername };
 				const result = await loginUser(payload);
+                console.debug(`check result is "${result}"`);
 				if (closed) return;
 
 				if (result === 'success') {
@@ -333,16 +336,23 @@
 					return;
 				}
 
-				switch (result) {
-					case 'blocked':
+				switch (true) {
+					case result === 'blocked':
 						errorMessage = m.user_blocked();
 						break;
-					case 'unavailable':
+                    case result === 'inactive':
+						errorMessage = m.user_inactive();
+						break;
+					case result === 'unavailable':
 						errorMessage = m.an_error_occurred_please_try_again();
 						break;
-					case 'invalid':
+					case result === 'invalid':
 						errorMessage = m.login_failed_please_try_again();
 						break;
+                    case /^limitExceeded;(\d+(?:\.\d+)?)$/.test(result):
+                        const amount = Number(result.split(';')[1]);
+                        errorMessage = m.fee_threshold_exceeded({ totalSum: amount });
+                        break;
 				}
 				recoverFromFailedLogin(normalizedUsername);
 			});

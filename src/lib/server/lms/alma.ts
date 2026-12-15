@@ -69,6 +69,20 @@ export const UserSchema = v.object({
 	loans: v.optional(ValueLinkSchema)
 });
 
+export const UserStatusSchema = v.object({
+	full_name: v.string(),
+	status: v.object({
+        value: v.string(), desc: v.string()
+    }),
+});
+
+export const UserFeeStatusSchema = v.object({
+	full_name: v.string(),
+	fees: v.object({
+        value: v.number(), link: v.string()
+    }),
+});
+
 type AlmaUserData = v.InferOutput<typeof UserSchema> & {
 	pin_number?: unknown;
 };
@@ -1225,6 +1239,7 @@ export class AlmaLMS implements LibraryManagementSystem {
 
 		try {
 			const userData = await response.json();
+
 			const parsedUserData = v.safeParse(UserSchema, userData);
 
 			if (!parsedUserData.success) return null;
@@ -1280,25 +1295,57 @@ export class AlmaLMS implements LibraryManagementSystem {
 		return true;
 	}
 
-	async checkIfUserBlocked(user: string): Promise<boolean> {
+    async performUserChecks(user: string, blockBlocked: boolean, blockInactive: boolean, feeBlockThreshold: number): Promise<string> {
 		const params = new URLSearchParams(this.params);
 		params.set('view', 'full');
 		params.set('user_id_type', 'all_unique');
+        params.append('expand', 'fees');
 		const response = await fetch(`${this.apiUrl}users/${encodeURIComponent(user)}?${params}`);
 		if (!response.ok) throw new Error('Unable to fetch Alma user blocks');
+        const userData: unknown = await response.json();
+        
+        if (blockInactive && !this.checkIfActive(userData)) return "inactive";
+        if (blockBlocked && this.checkIfBlocked(userData)) return "blocked";
+        if (feeBlockThreshold > 0) {
+            const feesTotalSum = this.getFeesTotalSum(userData, feeBlockThreshold);
+            if (feesTotalSum > 0) return `limitExceeded;${feesTotalSum}`;
+        }
+        return "success";
+    }
 
-		const parsed = v.safeParse(UserBlocksSchema, await response.json());
-		if (!parsed.success) throw new Error('Invalid Alma user blocks response');
+    private getFeesTotalSum(userData: unknown, feeBlockThreshold: number): number {
+		const parsed = v.safeParse(UserFeeStatusSchema, userData);
+        if (!parsed.success) throw new Error('Invalid Alma user block data, can not check user fees.');
+        const feesTotalSum = parsed.output.fees.value;
+        if (feesTotalSum > feeBlockThreshold) return feesTotalSum;
+        return 0;
+    }
+
+	private checkIfBlocked(userData: unknown): boolean {
+		const parsed = v.safeParse(UserBlocksSchema, userData);
+
+        if (!parsed.success) throw new Error('Invalid Alma user block data, can not check user blocks.');
 
 		let hasUnreadableBlock = false;
+
 		for (const block of parsed.output.user_block ?? []) {
 			const parsedBlock = v.safeParse(UserBlockSchema, block);
 			if (!parsedBlock.success) hasUnreadableBlock = true;
 			else if (parsedBlock.output.block_status === 'ACTIVE') return true;
 		}
+
 		if (hasUnreadableBlock) throw new Error('Invalid Alma user block status');
 		return false;
 	}
+
+    private checkIfActive(userData: unknown): boolean {
+        const parsed = v.safeParse(UserStatusSchema, userData);
+
+        if (!parsed.success) throw new Error('Invalid user data format, can not check user status');
+
+        const status = parsed.output.status.value;
+        return status === "ACTIVE";
+    }
 
 	async loginUser(user: string, loginSecret?: string): Promise<boolean> {
 		const trimmedUser = user?.trim();
@@ -1315,8 +1362,10 @@ export class AlmaLMS implements LibraryManagementSystem {
 				return false;
 			}
 
+            logger.debug("PIN verification...");
 			const pinVerified = await this.verifyPinNumber(trimmedUser, trimmedLoginSecret);
 			if (pinVerified) {
+                logger.debug("PIN verified");
 				this.currentUserId = trimmedUser;
 				return true;
 			}
