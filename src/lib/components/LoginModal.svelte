@@ -400,23 +400,24 @@
 					onsubmit={handleSubmit}
 				>
 					<div class="form-control gap-2">
-						<label class="label" for="username">
-							<span class="label-text text-sm font-semibold">{m.username()} / Barcode</span>
-						</label>
-						<input
-							id={usernameInputId}
-							type="text"
-							inputmode={loginMode === 'username_password_or_pin' && suppressIdentifierKeyboard
-								? 'none'
-								: 'text'}
-							autocomplete="username"
-							class="input-bordered input w-full input-lg"
-							bind:value={username}
-							onpointerdown={loginInactivity.recordActivity}
-							{@attach captureUsernameInput}
-							readonly={scannerOnlyMode}
-							disabled={isLoading}
-						/>
+						{#if !scannerOnlyMode && !scannerOpen}
+							<label class="label" for="username">
+								<span class="label-text text-sm font-semibold">{m.username()} / Barcode</span>
+							</label>
+							<input
+								id={usernameInputId}
+								type="text"
+								inputmode={loginMode === 'username_password_or_pin' && suppressIdentifierKeyboard
+									? 'none'
+									: 'text'}
+								autocomplete="username"
+								class="input-bordered input w-full input-lg"
+								bind:value={username}
+								onpointerdown={loginInactivity.recordActivity}
+								{@attach captureUsernameInput}
+								disabled={isLoading}
+							/>
+						{/if}
 						{#if hasCameraToggle}
 							<div class="flex flex-wrap items-center gap-3">
 								<button
@@ -435,7 +436,10 @@
 							<span class="text-xs text-base-content/60"> {m.point_the_camera()} </span>
 						{/if}
 						{#if supportsScanner && (scannerOpen || scannerOnlyMode)}
-							<div class="mt-4 rounded-2xl border border-base-300 bg-base-200/40 p-4">
+							<!-- The scanner sizes its video from the container width. -->
+							<div
+								class="mx-auto mt-4 rounded-2xl border border-base-300 bg-base-200/40 p-4 landscape:max-w-[max(27rem,66svh)]"
+							>
 								<div id={scannerElementId} class="overflow-hidden rounded-xl"></div>
 								{#if scannerError}
 									<p class="mt-3 text-xs text-error">{scannerError}</p>
@@ -487,7 +491,7 @@
 						>
 							{m.cancel()}
 						</button>
-						{#if !scannerOnlyMode}
+						{#if !scannerOnlyMode && !scannerOpen}
 							<button class="btn px-6 btn-accent btn-lg" type="submit" disabled={isLoading}>
 								{#if isLoading}
 									<span class="loading loading-spinner"></span>
