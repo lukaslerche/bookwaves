@@ -313,7 +313,7 @@
 											<div class="w-full px-4 py-4 text-base">
 												<div class="flex flex-col gap-2">
 													{#if item.directive}
-														<ReturnCart directive={item.directive} compact />
+														<ReturnCart directive={item.directive} prominent />
 													{/if}
 													<div class="flex items-center gap-3 text-success">
 														<Check class="shrink-0" aria-hidden="true" />
