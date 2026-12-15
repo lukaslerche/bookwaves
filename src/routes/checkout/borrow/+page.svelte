@@ -3,7 +3,7 @@
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import LoginModal from '#lib/components/LoginModal.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
-	import { BookDown, Check, RefreshCw, X } from '@lucide/svelte';
+	import { BookDown, Check, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
@@ -425,9 +425,7 @@
 													</button>
 												</div>
 											{:else if item.status === 'checking' || item.status === 'lending'}
-												<div
-													class="card w-full border border-base-300 bg-base-100 px-4 py-3 shadow-sm"
-												>
+												<div class="w-full px-4 py-3">
 													<div class="flex items-center gap-3">
 														<span class="loading loading-md loading-spinner text-primary"></span>
 														<span class="text-left text-base">
@@ -439,18 +437,19 @@
 													</div>
 												</div>
 											{:else if item.status === 'success'}
-												<div
-													class="card w-full border border-success/40 bg-success/10 px-4 py-4 text-base text-success shadow-sm"
-												>
+												<div class="w-full px-4 py-4 text-base">
 													<div class="flex flex-col gap-3">
-														<div class="flex items-center gap-3">
-															<Check />
+														<div class="flex items-center gap-3 text-success">
+															<Check class="shrink-0" aria-hidden="true" />
 															<span class="text-left">{item.message}</span>
 														</div>
 														{#if item.rfidWarning || item.rfidRetrying}
-															<div class="rounded-md bg-warning/20 p-3 text-warning">
+															<div class="text-warning">
 																{#if item.rfidWarning}
-																	<p class="text-left text-sm">{item.rfidWarning}</p>
+																	<p class="flex items-start gap-2 text-left text-sm">
+																		<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+																		{item.rfidWarning}
+																	</p>
 																{/if}
 																<button
 																	class="btn mt-2 btn-sm btn-warning"
@@ -472,12 +471,10 @@
 													</div>
 												</div>
 											{:else if item.status === 'failed'}
-												<div
-													class="card w-full border border-error/40 bg-error/10 px-4 py-4 text-base text-error shadow-sm"
-												>
+												<div class="w-full px-4 py-4 text-base text-error">
 													<div class="flex flex-col gap-2">
 														<div class="flex items-center gap-2">
-															<X />
+															<X class="shrink-0" aria-hidden="true" />
 															<span class="font-semibold">{m.error()}</span>
 														</div>
 														<span class="text-left wrap-break-word">{item.message}</span>

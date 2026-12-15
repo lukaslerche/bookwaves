@@ -13,6 +13,7 @@ const yellow = {
 const red = {
 	binId: 'reserved',
 	label: 'Red cart',
+	color: 'red',
 	message: 'Place the book on the red cart.',
 	image: '/branding/return-carts/buchwagen-rot.png'
 };
@@ -71,7 +72,7 @@ it.each([
 	expect(html).toContain(`${seconds}s`);
 });
 
-it('shows the full cart directive only for successful returns, even with an RFID warning', async () => {
+it('shows the red cart only for the successful return, even with an RFID warning', async () => {
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
@@ -80,15 +81,15 @@ it('shows the full cart directive only for successful returns, even with an RFID
 				type: 'return',
 				startedAt: 0,
 				items: [
-					{ ...item('success', '1'), directive: yellow, rfidWarning: 'RFID update pending' },
-					{ ...item('failed', '2'), directive: red }
+					{ ...item('success', '1'), directive: red, rfidWarning: 'RFID update pending' },
+					{ ...item('failed', '2'), directive: yellow }
 				]
 			}
 		}
 	});
 
-	expect(body).toContain(yellow.label);
-	expect(classesForText(body, yellow.message)).toEqual(
+	expect(classesForText(body, red.label)).toContain('badge-error');
+	expect(classesForText(body, red.message)).toEqual(
 		expect.arrayContaining(['text-sm', 'text-base-content/90'])
 	);
 	expect(classesForText(body, 'Shelf 1')).toEqual(
@@ -97,12 +98,17 @@ it('shows the full cart directive only for successful returns, even with an RFID
 	expect(classesForText(body, 'Shelf 2')).toEqual(
 		expect.arrayContaining(['text-sm', 'text-base-content/70'])
 	);
-	expect(body).toContain(`src="${yellow.image}"`);
-	expect(body).toContain('RFID update pending');
+	expect(body).toContain(`src="${red.image}"`);
+	expect(body).not.toMatch(/\bbg-(success|error|warning)\b/);
+	// Circulation remains successful, and the warning has its own icon beside its text.
+	expect(body).toMatch(/Successfully\s+returned:\s*1/);
+	expect(body.replace(/<!--.*?-->/gs, '')).toMatch(
+		/<p[^>]*>\s*<svg[\s\S]*?<\/svg>\s*RFID update pending\s*<\/p>/
+	);
 	expect(body).toContain('Could not return');
-	expect(body).not.toContain(red.label);
-	expect(body).not.toContain(red.message);
-	expect(body).not.toContain(red.image);
+	expect(body).not.toContain(yellow.label);
+	expect(body).not.toContain(yellow.message);
+	expect(body).not.toContain(yellow.image);
 });
 
 it('does not invent a cart or shelfmark for a successful return', async () => {
