@@ -113,6 +113,7 @@ describe('automatic Return', () => {
 			await settle();
 			if (ordering === 'lookup-first') {
 				expect(desk.submit).not.toHaveBeenCalled();
+				expect(desk.view.rows[0].message).toContain('Please reposition the book');
 				desk.emit('stable');
 				await settle();
 			}

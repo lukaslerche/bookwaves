@@ -203,7 +203,7 @@
 	"reader_configuration_missing_message": "Die Reader-Konfiguration fehlt. Fügen Sie middleware_id und reader_id zur URL hinzu.",
 	"checkout_profile_missing_message": "Das Checkout-Profil fehlt. Fügen Sie checkout_profile_id zur URL hinzu.",
 	"checkout_profile_not_found_message": "Checkout-Profil \"{checkoutProfileId}\" wurde in der Konfiguration nicht gefunden.",
-	"waiting_for_stable_signal_message": "Erkannt. Warte auf stabiles Signal...",
+	"waiting_for_stable_signal_message": "Erkannt. Warte auf ein stabiles Signal. Bitte legen Sie das Buch anders auf das Lesegerät.",
 	"item_not_found_in_lms_message": "Artikel nicht im Bibliothekssystem gefunden",
 	"awaiting_lms_response_message": "Verarbeitung...",
 	"unexpected_error_lending_message": "Unerwarteter Fehler beim Ausleihen des Artikels",

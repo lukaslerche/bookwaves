@@ -203,7 +203,7 @@
 	"reader_configuration_missing_message": "Reader configuration is missing. Add middleware_id and reader_id to the URL.",
 	"checkout_profile_missing_message": "Checkout profile is missing. Add checkout_profile_id to the URL.",
 	"checkout_profile_not_found_message": "Checkout profile \"{checkoutProfileId}\" not found in config.",
-	"waiting_for_stable_signal_message": "Detected. Waiting for stable signal...",
+	"waiting_for_stable_signal_message": "Detected. Waiting for a stable signal. Please reposition the book on the reader.",
 	"item_not_found_in_lms_message": "Item not found in library system",
 	"awaiting_lms_response_message": "Processing...",
 	"unexpected_error_lending_message": "Unexpected error while borrowing item",
