@@ -19,6 +19,7 @@ it.each([undefined, '/branding/return-carts/buchwagen-rot.png'])(
 		});
 
 		expect(body).toContain('Roter Buchwagen');
+		expect(body).not.toMatch(/\b(?:badge|btn)\b|<button\b/);
 		expect(body).toContain('Bitte legen Sie das Buch auf den roten Wagen.');
 		if (image) expect(body).toContain(`src="${image}"`);
 		else expect(body).not.toContain('<img');

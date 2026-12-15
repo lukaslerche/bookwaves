@@ -5,33 +5,17 @@
 		$props();
 
 	let failedImage = $state<string>();
-
-	function badgeClass(color?: string): string {
-		switch (color) {
-			case 'red':
-				return 'badge-error';
-			case 'green':
-				return 'badge-success';
-			case 'blue':
-				return 'badge-info';
-			case 'yellow':
-				return 'badge-warning';
-			default:
-				return 'badge-neutral';
-		}
-	}
 </script>
 
-<div class={['flex flex-wrap items-center gap-2', prominent && 'gap-x-4']}>
-	<span
-		class={[
-			'badge rounded-md px-4 badge-lg',
-			badgeClass(directive.color),
-			prominent && 'h-auto min-h-8 max-w-full py-1 text-lg wrap-break-word'
-		]}
-	>
-		{directive.label}
-	</span>
+<div class={['flex items-center', prominent ? 'gap-4' : 'flex-wrap gap-2']}>
+	<div class={prominent ? 'min-w-0 flex-1 wrap-break-word' : 'max-w-full wrap-break-word'}>
+		<span class={['font-semibold text-base-content', prominent ? 'text-xl' : 'text-base']}>
+			{directive.label}
+		</span>
+		{#if prominent && directive.message}
+			<p class="mt-1 text-lg leading-snug">{directive.message}</p>
+		{/if}
+	</div>
 	{#if directive.image && directive.image !== failedImage}
 		{@const image = directive.image}
 		{#key image}
@@ -44,8 +28,5 @@
 				onerror={() => (failedImage = image)}
 			/>
 		{/key}
-	{/if}
-	{#if prominent && directive.message}
-		<p class="w-full text-lg font-semibold wrap-break-word">{directive.message}</p>
 	{/if}
 </div>

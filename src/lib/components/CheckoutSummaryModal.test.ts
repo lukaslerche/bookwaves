@@ -88,7 +88,7 @@ it('shows the red cart only for the successful return, even with an RFID warning
 		}
 	});
 
-	expect(classesForText(body, red.label)).toContain('badge-error');
+	expect(body).toContain(red.label);
 	expect(classesForText(body, red.message)).toEqual(
 		expect.arrayContaining(['text-sm', 'text-base-content/90'])
 	);

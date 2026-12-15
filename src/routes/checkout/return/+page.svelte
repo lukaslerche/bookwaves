@@ -259,8 +259,10 @@
 								out:fade={{ duration: 120 }}
 								animate:flip={{ duration: 200 }}
 							>
-								<div class="flex flex-col gap-4 p-4 hover:bg-base-200 md:flex-row md:items-center">
-									<div class="flex-1 md:max-w-[75%] md:basis-3/4">
+								<div
+									class="grid gap-4 p-4 hover:bg-base-200 md:grid-cols-[minmax(0,1fr)_max(18rem,36%)] md:items-center md:gap-6"
+								>
+									<div class="min-w-0">
 										<RFIDItem
 											item={item.tag}
 											showBadges={false}
@@ -269,9 +271,7 @@
 											lookup={{ ...item.lookup, reload: () => workflow.reload(item.key) }}
 										/>
 									</div>
-									<div
-										class="ml-0 flex items-center gap-2 md:ml-4 md:max-w-[25%] md:basis-1/4 md:justify-end"
-									>
+									<div class="min-w-0">
 										{#if !autoReturn && item.status === 'checking'}
 											{@const title =
 												item.lookup.mediaItem?.title || item.tag.mediaId || item.tag.id}
@@ -310,42 +310,40 @@
 												</div>
 											</div>
 										{:else if item.status === 'success'}
-											<div class="w-full px-4 py-4 text-base">
-												<div class="flex flex-col gap-2">
-													{#if item.directive}
-														<ReturnCart directive={item.directive} prominent />
-													{/if}
-													<div class="flex items-center gap-3 text-success">
-														<Check class="shrink-0" aria-hidden="true" />
-														<span class="text-left">{item.message}</span>
-													</div>
-													{#if item.rfidWarning || item.retrying}
-														<div class="text-warning">
-															{#if item.rfidWarning}
-																<p class="flex items-start gap-2 text-left text-sm">
-																	<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
-																	{item.rfidWarning}
-																</p>
-															{/if}
-															<button
-																class="btn mt-2 btn-sm btn-warning"
-																onclick={() => workflow.retrySecurity(item.key)}
-																disabled={item.retrying ||
-																	!item.canRetry ||
-																	view.finishing ||
-																	(!autoReturn && view.busy)}
-															>
-																{#if item.retrying}
-																	<span class="loading loading-xs loading-spinner"></span>
-																	{m.retrying_rfid_security_update()}...
-																{:else}
-																	<RefreshCw class="h-4 w-4" />
-																	{m.retry_rfid_security_update()}
-																{/if}
-															</button>
-														</div>
-													{/if}
+											<div class="flex flex-col gap-3 py-2">
+												<div class="flex items-center gap-2 text-lg font-semibold text-success">
+													<Check class="shrink-0" aria-hidden="true" />
+													<span class="text-left">{item.message}</span>
 												</div>
+												{#if item.rfidWarning || item.retrying}
+													<div class="text-warning">
+														{#if item.rfidWarning}
+															<p class="flex items-start gap-2 text-left text-sm">
+																<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+																{item.rfidWarning}
+															</p>
+														{/if}
+														<button
+															class="btn mt-2 btn-sm btn-warning"
+															onclick={() => workflow.retrySecurity(item.key)}
+															disabled={item.retrying ||
+																!item.canRetry ||
+																view.finishing ||
+																(!autoReturn && view.busy)}
+														>
+															{#if item.retrying}
+																<span class="loading loading-xs loading-spinner"></span>
+																{m.retrying_rfid_security_update()}...
+															{:else}
+																<RefreshCw class="h-4 w-4" />
+																{m.retry_rfid_security_update()}
+															{/if}
+														</button>
+													</div>
+												{/if}
+												{#if item.directive}
+													<ReturnCart directive={item.directive} prominent />
+												{/if}
 											</div>
 										{:else if item.status === 'failed'}
 											<div class="w-full px-4 py-4 text-base text-error">
