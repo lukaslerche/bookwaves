@@ -11,6 +11,7 @@ export type SessionItem = {
 	timestamp: number;
 	status: 'success' | 'failed' | 'unavailable' | 'not-borrowed';
 	message: string;
+	returnWithoutLoan?: boolean;
 	rfidWarning?: string;
 };
 

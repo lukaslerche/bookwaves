@@ -1,3 +1,7 @@
+<script module lang="ts">
+	let nextReturnLookupId = 0;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -5,7 +9,7 @@
 	import ReturnCart from '#lib/components/ReturnCart.svelte';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
-	import { Check, BookUp, RefreshCw, X } from '@lucide/svelte';
+	import { Check, BookUp, Info, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
@@ -83,6 +87,9 @@
 		getContext: () => checkoutContext,
 		getWarning: () => workflowWarning,
 		async lookup(barcode, context, refresh) {
+			if (checkoutProfileRequired) {
+				return await getItem({ barcode, context, returnLookupId: ++nextReturnLookupId });
+			}
 			const request = getItem({ barcode, context });
 			if (refresh || !autoReturn) await request.refresh();
 			return await request;
@@ -206,9 +213,7 @@
 			class="mb-8 flex flex-col gap-4 rounded-2xl bg-base-100/10 p-6 shadow-lg backdrop-blur-sm md:flex-row md:items-center md:justify-between"
 		>
 			<div class="flex items-center gap-4">
-				<div class="rounded-2xl bg-base-100/20 p-3 text-white shadow-lg">
-					<BookUp class="h-8 w-8" />
-				</div>
+				<BookUp class="h-8 w-8 shrink-0 text-white" aria-hidden="true" />
 				<div class="text-white">
 					<h1 class="text-4xl font-bold drop-shadow-lg">{m.return_label()}</h1>
 					<p class="text-base opacity-90">
@@ -259,8 +264,10 @@
 								out:fade={{ duration: 120 }}
 								animate:flip={{ duration: 200 }}
 							>
-								<div class="flex flex-col gap-4 p-4 hover:bg-base-200 md:flex-row md:items-center">
-									<div class="flex-1 md:max-w-[75%] md:basis-3/4">
+								<div
+									class="grid gap-4 p-4 hover:bg-base-200 md:grid-cols-[minmax(0,1fr)_max(18rem,36%)] md:items-center md:gap-6"
+								>
+									<div class="min-w-0">
 										<RFIDItem
 											item={item.tag}
 											showBadges={false}
@@ -269,9 +276,7 @@
 											lookup={{ ...item.lookup, reload: () => workflow.reload(item.key) }}
 										/>
 									</div>
-									<div
-										class="ml-0 flex items-center gap-2 md:ml-4 md:max-w-[25%] md:basis-1/4 md:justify-end"
-									>
+									<div class="min-w-0">
 										{#if !autoReturn && item.status === 'checking'}
 											{@const title =
 												item.lookup.mediaItem?.title || item.tag.mediaId || item.tag.id}
@@ -301,9 +306,7 @@
 												</button>
 											</div>
 										{:else if item.status === 'checking' || item.status === 'returning'}
-											<div
-												class="card w-full border border-base-300 bg-base-100 px-4 py-3 shadow-sm"
-											>
+											<div class="w-full px-4 py-3">
 												<div class="flex flex-col gap-2">
 													<div class="flex items-center gap-3">
 														<span class="loading loading-md loading-spinner text-info"></span>
@@ -312,49 +315,55 @@
 												</div>
 											</div>
 										{:else if item.status === 'success'}
-											<div
-												class="card w-full border border-success/40 bg-success/10 px-4 py-4 text-base text-success shadow-sm"
-											>
-												<div class="flex flex-col gap-2">
-													{#if item.directive}
-														<ReturnCart directive={item.directive} compact />
+											<div class="flex flex-col gap-3 py-2">
+												<div
+													class={[
+														'flex items-center gap-2 text-lg font-semibold',
+														item.returnWithoutLoan ? 'text-info' : 'text-success'
+													]}
+												>
+													{#if item.returnWithoutLoan}
+														<Info class="shrink-0" aria-hidden="true" />
+													{:else}
+														<Check class="shrink-0" aria-hidden="true" />
 													{/if}
-													<div class="flex items-center gap-3">
-														<Check />
-														<span class="text-left">{item.message}</span>
-													</div>
-													{#if item.rfidWarning || item.retrying}
-														<div class="rounded-md bg-warning/20 p-3 text-warning">
-															{#if item.rfidWarning}
-																<p class="text-left text-sm">{item.rfidWarning}</p>
-															{/if}
-															<button
-																class="btn mt-2 btn-sm btn-warning"
-																onclick={() => workflow.retrySecurity(item.key)}
-																disabled={item.retrying ||
-																	!item.canRetry ||
-																	view.finishing ||
-																	(!autoReturn && view.busy)}
-															>
-																{#if item.retrying}
-																	<span class="loading loading-xs loading-spinner"></span>
-																	{m.retrying_rfid_security_update()}...
-																{:else}
-																	<RefreshCw class="h-4 w-4" />
-																	{m.retry_rfid_security_update()}
-																{/if}
-															</button>
-														</div>
-													{/if}
+													<span class="text-left">{item.message}</span>
 												</div>
+												{#if item.rfidWarning || item.retrying}
+													<div class="text-warning">
+														{#if item.rfidWarning}
+															<p class="flex items-start gap-2 text-left text-sm">
+																<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+																{item.rfidWarning}
+															</p>
+														{/if}
+														<button
+															class="btn mt-2 btn-sm btn-warning"
+															onclick={() => workflow.retrySecurity(item.key)}
+															disabled={item.retrying ||
+																!item.canRetry ||
+																view.finishing ||
+																(!autoReturn && view.busy)}
+														>
+															{#if item.retrying}
+																<span class="loading loading-xs loading-spinner"></span>
+																{m.retrying_rfid_security_update()}...
+															{:else}
+																<RefreshCw class="h-4 w-4" />
+																{m.retry_rfid_security_update()}
+															{/if}
+														</button>
+													</div>
+												{/if}
+												{#if item.directive}
+													<ReturnCart directive={item.directive} prominent />
+												{/if}
 											</div>
 										{:else if item.status === 'failed'}
-											<div
-												class="card w-full border border-error/40 bg-error/10 px-4 py-4 text-base text-error shadow-sm"
-											>
+											<div class="w-full px-4 py-4 text-base text-error">
 												<div class="flex flex-col gap-2">
 													<div class="flex items-center gap-2">
-														<X />
+														<X class="shrink-0" aria-hidden="true" />
 														<span class="font-semibold">{m.error()}</span>
 													</div>
 													<span class="text-left wrap-break-word">{item.message}</span>

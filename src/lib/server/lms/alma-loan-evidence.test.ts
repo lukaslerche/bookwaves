@@ -58,6 +58,26 @@ it('adds explicit ordinary-loan evidence to an expanded Alma item lookup only wh
 	]);
 });
 
+it('still returns item metadata when Alma rejects optional pre-scan loan evidence', async () => {
+	const fetch = vi
+		.fn<(input: string) => Promise<Response>>()
+		.mockResolvedValueOnce(new Response(null, { status: 400 }))
+		.mockResolvedValueOnce(itemResponse());
+	vi.stubGlobal('fetch', fetch);
+	const alma = new AlmaLMS({ apiKey: 'test-only', apiUrl: 'http://alma.test/' });
+
+	const item = await alma.getItem('000042', undefined, {
+		includeLoanEvidence: true,
+		allowMetadataFallback: true
+	});
+	expect(item?.barcode).toBe('000042');
+	expect(item).not.toHaveProperty('loanEvidence');
+	expect(fetch.mock.calls.map(([url]) => new URL(url).searchParams.get('expand'))).toEqual([
+		'due_date',
+		null
+	]);
+});
+
 it('keeps observe-mode metadata lookup diagnostics free of item details without expanding the request', async () => {
 	const { logger } = await import('#lib/server/logger.js');
 	const trace = vi.spyOn(logger, 'trace');

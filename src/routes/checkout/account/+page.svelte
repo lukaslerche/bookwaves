@@ -170,9 +170,7 @@
 				class="mb-8 flex flex-col gap-4 rounded-2xl bg-base-100/10 p-6 shadow-lg backdrop-blur-sm md:flex-row md:items-center md:justify-between"
 			>
 				<div class="flex items-center gap-4">
-					<div class="rounded-2xl bg-base-100/20 p-3 text-white shadow-lg">
-						<User class="h-8 w-8" />
-					</div>
+					<User class="h-8 w-8 shrink-0 text-white" aria-hidden="true" />
 					<div class="text-white">
 						<h1 class="text-4xl font-bold drop-shadow-lg">{m.account_label()}</h1>
 						<p class="text-base opacity-90">
