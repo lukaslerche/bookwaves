@@ -166,6 +166,8 @@ export interface CheckoutConfig {
 	show_book_info?: boolean;
 	show_account_info?: boolean;
 	block_blocked_users?: boolean;
+    block_inactive_users?: boolean;
+    fee_block_threshold?: number;
 }
 
 export interface ThemeGradientConfig {
@@ -239,12 +241,14 @@ export const DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS = 60;
 const DEFAULT_CHECKOUT_CONFIG: CheckoutConfig = {
 	auto_borrow: true,
 	auto_return: true,
+    block_inactive_users: false,
 	security_sync: 'off',
 	show_book_info: true,
 	show_account_info: true,
 	idle_timeout_seconds: DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 	profiles: [],
 	block_blocked_users: false,
+    fee_block_threshold: 0,
 	no_media_found_image: undefined
 };
 const DEFAULT_THEME_CONFIG: ThemeConfig = {
@@ -747,10 +751,18 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 	const {
 		idle_timeout_seconds = DEFAULT_CHECKOUT_IDLE_TIMEOUT_SECONDS,
 		security_sync,
-		block_blocked_users = false
+		block_blocked_users = false,
+        block_inactive_users = false,
+        fee_block_threshold = 0
 	} = data.checkout ?? {};
-	if (typeof block_blocked_users !== 'boolean') {
-		throw new Error('Invalid configuration: checkout.block_blocked_users must be a boolean');
+	if (typeof fee_block_threshold !== 'number') {
+		throw new Error('Invalid configuration: checkout.fee_block_threshold must be a number');
+	}
+	if (typeof block_inactive_users !== 'boolean') {
+		throw new Error('Invalid configuration: checkout.block_inactive_users must be a boolean');
+	}
+	if (typeof block_inactive_users !== 'boolean') {
+		throw new Error('Invalid configuration: checkout.block_inactive_users must be a boolean');
 	}
 	if (!Number.isSafeInteger(idle_timeout_seconds) || idle_timeout_seconds < 1) {
 		throw new Error(
@@ -767,6 +779,8 @@ function parseCheckoutConfig(data: LMSConfig): CheckoutConfig {
 		idle_timeout_seconds,
 		profiles: parseCheckoutProfiles(data),
 		block_blocked_users,
+        block_inactive_users,
+        fee_block_threshold,
 		no_media_found_image:
 			validateSource(data.checkout?.no_media_found_image) ??
 			DEFAULT_CHECKOUT_CONFIG.no_media_found_image

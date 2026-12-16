@@ -71,25 +71,37 @@ const LoginSchema = v.object({
 export const loginUser = command(LoginSchema, async ({ user, loginSecret }) => {
 	const { cookies, url } = getRequestEvent();
 	const normalizedUser = user.trim();
+    let checkResult = 'success';
 	// Validate on a separate client: LMS login sets its current user even before the block check.
 	const attempt = createLms();
 	if (!(await attempt.loginUser(normalizedUser, loginSecret))) {
+        logger.debug("Failed credential check");
 		clearAuthCookie(cookies, url);
 		await lms.logoutUser();
 		return 'invalid' as const;
 	}
 
-	if (getConfig().checkout?.block_blocked_users === true) {
-		try {
-			if (await attempt.checkIfUserBlocked(normalizedUser)) return 'blocked' as const;
-		} catch {
-			logger.warn('Unable to verify Alma user blocks during Checkout login');
-			return 'unavailable' as const;
-		}
-	}
-
-	setAuthCookie(cookies, normalizedUser, url);
-	return 'success' as const;
+    try {
+        const config = getConfig();
+        const feeBlockThreshold = config.checkout?.fee_block_threshold;
+        checkResult = await attempt.performUserChecks(
+            normalizedUser,
+            config.checkout?.block_blocked_users == true,
+            config.checkout?.block_inactive_users == true,
+            typeof feeBlockThreshold === 'number' ? feeBlockThreshold : 0
+        )
+        logger.debug(`check result is "${checkResult}"`);
+    } catch {
+        logger.warn('Unable to check user in ALMA during Checkout login');
+        return 'unavailable' as const;
+    }
+    
+    if (checkResult === 'success') {
+        setAuthCookie(cookies, normalizedUser, url);
+        return 'success' as const;
+    } else {
+        return checkResult;
+    }
 });
 
 // Diagnostics have their own cookie and restore it only onto an isolated client.
