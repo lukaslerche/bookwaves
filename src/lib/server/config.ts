@@ -197,6 +197,7 @@ export interface LMSConfig {
 		type: string;
 		api_key: string;
 		cover_image_provider?: CoverImageProvider;
+        translate_api_responses?: boolean;
 	};
 	login?: LoginConfig;
 	gate?: GateConfig;

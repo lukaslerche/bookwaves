@@ -22,6 +22,7 @@ export function createLms(): LibraryManagementSystem {
 			apiKey: lmsConfig.api_key,
 			pinLogin: login?.mode === 'username_password_or_pin',
 			checkoutProfiles: checkout?.profiles,
+            translateAPIResponses: lmsConfig.translate_api_responses,
 			coverImageProvider
 		});
 	}
