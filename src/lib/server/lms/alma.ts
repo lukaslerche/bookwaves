@@ -13,6 +13,7 @@ import * as v from 'valibot';
 import { logger } from '#lib/server/logger.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { buildProviderCoverUrl, type CoverImageProvider } from './cover-image-provider';
+import { m } from '#lib/paraglide/messages.js';
 import type {
 	CompleteTransitAt,
 	ReturnCondition,
@@ -21,6 +22,13 @@ import type {
 } from '#lib/server/config.js';
 
 const DEFAULT_API_URL = 'https://api-eu.hosted.exlibrisgroup.com/almaws/v1/';
+
+export type AlmaMessageResolver = (params?: Record<string, unknown>) => string;
+
+export const ALMA_ERROR_TRANSLATORS: Record<string, AlmaMessageResolver> = {
+	'401163': () => m.alma_error_fine_limit_exceeded(),
+    'xxxxxx': () => m.fallback_alma_error_message()
+};
 
 type CheckoutProfile = {
 	id: string;
@@ -46,6 +54,7 @@ interface AlmaLmsOptions {
 	pinLogin?: boolean;
 	checkoutProfiles?: CheckoutProfile[];
 	coverImageProvider?: CoverImageProvider;
+    translateAPIResponses?: boolean;
 }
 
 const UserBlockSchema = v.object({
@@ -361,6 +370,15 @@ export class AlmaLMS implements LibraryManagementSystem {
 	private itemCache = new Map<string, KnownItemIdentity>();
 	private checkoutProfiles = new Map<string, CheckoutProfile>();
 	private returnDirectives = new Map<string, Array<ReturnDirective>>();
+    private translateAPIResponses: boolean = true;
+
+    private translateAlmaErrorMessage(code: string, placeholders?: Record<string, number | string>): string {
+        const normalizedCode = code.trim();
+        if (normalizedCode in ALMA_ERROR_TRANSLATORS) {
+            return ALMA_ERROR_TRANSLATORS[normalizedCode]();
+        }
+        return m.fallback_alma_error_message();
+    }
 
 	private matchesRule(rule: ReturnRule, item: MediaItem): boolean {
 		const value = item[rule.field];
@@ -708,7 +726,7 @@ export class AlmaLMS implements LibraryManagementSystem {
 		};
 	}
 
-	private async parseErrorResponse(res: Response): Promise<{ reason: string; errors?: string[] }> {
+	private async parseErrorResponse(res: Response): Promise<{ reason: string; errors?: string[]; errorCodes?: string[] }> {
 		const fallbackReason = `Request failed with status ${res.status}`;
 		let bodyText: string | null;
 
@@ -721,6 +739,13 @@ export class AlmaLMS implements LibraryManagementSystem {
 		}
 
 		const errors = new Set<string>();
+        const errorCodes = new Set<string>();
+        const addErrorCode = (value?: unknown) => {
+			if (typeof value === 'string') {
+				const trimmedValue = value.trim();
+				if (trimmedValue) errorCodes.add(trimmedValue);
+			}
+        };
 		const addError = (value?: unknown) => {
 			if (typeof value === 'string') {
 				const trimmedValue = value.trim();
@@ -730,6 +755,7 @@ export class AlmaLMS implements LibraryManagementSystem {
 
 		if (bodyText) {
 			const trimmed = bodyText.trim();
+
 			const contentType = res.headers.get('content-type') ?? '';
 			const looksLikeJson =
 				contentType.includes('json') || trimmed.startsWith('{') || trimmed.startsWith('[');
@@ -737,20 +763,27 @@ export class AlmaLMS implements LibraryManagementSystem {
 			if (looksLikeJson) {
 				try {
 					const parsed = JSON.parse(trimmed);
-					const errorList = parsed?.errorList?.error;
+                    logger.debug({ parsedJson: parsed }, "Parsed Errors");
+                    const errorList = parsed?.errorList?.error;
 					const errorsArray = Array.isArray(errorList) ? errorList : errorList ? [errorList] : [];
 					for (const err of errorsArray) {
 						addError(err?.errorMessage);
+                        addErrorCode(err?.errorCode);
 					}
 					addError(parsed?.errorMessage);
+					addErrorCode(parsed?.errorCode);
 				} catch (error) {
 					logger.warn({ err: error, bodyText: trimmed }, 'Failed to parse Alma error JSON');
 				}
 			} else {
-				const xmlMatches = [...trimmed.matchAll(/<errorMessage>([^<]+)<\/errorMessage>/gi)];
-				for (const match of xmlMatches) {
+				const errorMessageMatches = [...trimmed.matchAll(/<errorMessage>([^<]+)<\/errorMessage>/gi)];
+				const errorCodeMatches = [...trimmed.matchAll(/<errorCode>([^<]+)<\/errorCode>/gi)];
+				for (const match of errorMessageMatches) {
 					addError(match[1]);
 				}
+				for (const match of errorCodeMatches) {
+					addErrorCode(match[1]);
+                }
 			}
 
 			if (errors.size === 0) {
@@ -759,7 +792,9 @@ export class AlmaLMS implements LibraryManagementSystem {
 		}
 
 		const errorList = Array.from(errors);
+        const errorCodeList = Array.from(errorCodes);
 		return {
+            errorCodes: errorCodeList.length ? errorCodeList : undefined,
 			reason: errorList.length ? errorList.join('; ') : fallbackReason,
 			errors: errorList.length ? errorList : undefined
 		};
@@ -949,6 +984,7 @@ export class AlmaLMS implements LibraryManagementSystem {
 		pinLogin,
 		apiUrl = DEFAULT_API_URL,
 		checkoutProfiles = [],
+        translateAPIResponses = true,
 		coverImageProvider
 	}: AlmaLmsOptions) {
 		if (!apiKey) {
@@ -988,6 +1024,8 @@ export class AlmaLMS implements LibraryManagementSystem {
 					}
 				])
 		);
+
+        this.translateAPIResponses = translateAPIResponses;
 
 		this.params = new URLSearchParams({
 			apikey: this.apiKey,
@@ -1452,12 +1490,39 @@ export class AlmaLMS implements LibraryManagementSystem {
 				{ barcode, status: res.status, reason: parsedError.reason },
 				'Failed to borrow item from Alma'
 			);
-			return {
-				ok: false,
-				reason: parsedError.reason,
-				errors: parsedError.errors,
-				status: res.status
-			};
+
+            if (this.translateAPIResponses && parsedError.errorCodes !== undefined) {
+                const translatedReason = this.translateAlmaErrorMessage(parsedError.errorCodes[0]);
+                logger.debug(
+                    { errorCodes:
+                        parsedError.errorCodes !== undefined ?
+                        parsedError.errorCodes[0] :
+                        parsedError.errorCodes
+                    },
+                    "ERROR CODES"
+                );
+                return { 
+                    ok: false,
+                    reason: translatedReason,
+                    errors: parsedError.errors,
+                    status: res.status
+                };
+            } else {
+                logger.error(
+                    { errorCodes:
+                        parsedError.errorCodes !== undefined ?
+                        parsedError.errorCodes[0] :
+                        parsedError.errorCodes
+                    },
+                    "Error not translated, add a translator to ALMA_ERROR_TRANSLATORS in alma.ts."
+                );
+                return {
+                    ok: false,
+                    reason: parsedError.reason,
+                    errors: parsedError.errors,
+                    status: res.status
+                };
+            }
 		}
 
 		let parsedBody: unknown;
