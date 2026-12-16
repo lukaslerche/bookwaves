@@ -1,3 +1,6 @@
+import greyCart from '#lib/assets/return-carts/buchwagen-grau.webp';
+import redCart from '#lib/assets/return-carts/buchwagen-rot.webp';
+import yellowCart from '#lib/assets/return-carts/buchwagen-gelb.webp';
 import type {
 	LmsFee,
 	LmsPickup,
@@ -306,27 +309,30 @@ function getMockReturnDirective(item: MediaItem): LmsReturnDirective {
 
 	if (location.includes('children') || author.includes('rowling')) {
 		return {
-			binId: 'blue',
-			label: 'Blue shelf',
-			color: 'blue',
-			message: 'Place this item in the blue sorting shelf'
+			binId: 'grey',
+			label: 'Grey cart',
+			color: 'grey',
+			image: greyCart,
+			message: 'Place this item on the grey cart'
 		};
 	}
 
 	if (location.includes('fiction') || location.includes('fantasy')) {
 		return {
 			binId: 'red',
-			label: 'Red shelf',
+			label: 'Red cart',
 			color: 'red',
-			message: 'Place this item in the red sorting shelf'
+			image: redCart,
+			message: 'Place this item on the red cart'
 		};
 	}
 
 	return {
 		binId: 'yellow',
-		label: 'Yellow shelf',
+		label: 'Yellow cart',
 		color: 'yellow',
-		message: 'Place this item in the yellow sorting shelf'
+		image: yellowCart,
+		message: 'Place this item on the yellow cart'
 	};
 }
 

@@ -113,6 +113,7 @@ describe('automatic Return', () => {
 			await settle();
 			if (ordering === 'lookup-first') {
 				expect(desk.submit).not.toHaveBeenCalled();
+				expect(desk.view.rows[0].message).toContain('Please reposition the book');
 				desk.emit('stable');
 				await settle();
 			}
@@ -126,6 +127,45 @@ describe('automatic Return', () => {
 			});
 		}
 	);
+
+	it.each(['not-on-loan', 'on-loan', 'unknown', undefined] as const)(
+		'shows the informational outcome only with pre-scan not-on-loan evidence (%s)',
+		async (loanEvidence) => {
+			const desk = kiosk();
+			desk.lookup.mockResolvedValue({ ...media('book'), loanEvidence });
+			desk.submit.mockResolvedValue({
+				ok: true,
+				item: { ...media('book'), loanEvidence: 'not-on-loan' },
+				directive: transitCart
+			});
+			desk.emit('added');
+			await settle();
+
+			expect(desk.submit).toHaveBeenCalledExactlyOnceWith('book', terminal);
+			expect(desk.secure).toHaveBeenCalledExactlyOnceWith('tag-book');
+			const outcome = desk.outcomes.get('book');
+			expect(outcome).toMatchObject({
+				status: 'success',
+				directive: transitCart,
+				message:
+					loanEvidence === 'not-on-loan'
+						? 'This item was not on loan. No new return was recorded.'
+						: m.successfully_returned_message()
+			});
+			expect(Boolean(outcome?.returnWithoutLoan)).toBe(loanEvidence === 'not-on-loan');
+		}
+	);
+
+	it('keeps a rejected scan-in failed even when the item was not on loan', async () => {
+		const desk = kiosk();
+		desk.lookup.mockResolvedValue({ ...media('book'), loanEvidence: 'not-on-loan' });
+		desk.submit.mockResolvedValue({ ok: false, reason: 'Refused' });
+		desk.emit('added');
+		await settle();
+
+		expect(desk.outcomes.get('book')).toMatchObject({ status: 'failed', message: 'Refused' });
+		expect(desk.secure).not.toHaveBeenCalled();
+	});
 
 	it('leaves a successful item with an RFID warning if the presentation was replaced during Return', async () => {
 		const desk = kiosk();

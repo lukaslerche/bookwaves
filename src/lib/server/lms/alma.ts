@@ -1,5 +1,5 @@
 import type {
-	BookInfoObservationLookup,
+	ItemObservationLookup,
 	CheckoutContext,
 	LmsFee,
 	LmsPickup,
@@ -1387,8 +1387,16 @@ export class AlmaLMS implements LibraryManagementSystem {
 	async getItem(
 		barcode: string,
 		context?: CheckoutContext,
-		observation?: BookInfoObservationLookup
+		observation?: ItemObservationLookup
 	): Promise<MediaItem | null> {
+		if (observation?.includeLoanEvidence && observation.allowMetadataFallback) {
+			try {
+				return await this.getItem(barcode, context, { includeLoanEvidence: true });
+			} catch {
+				// Loan evidence is optional for Return. An ordinary item lookup can still allow scan-in.
+				return this.getItem(barcode, context, { includeLoanEvidence: false });
+			}
+		}
 		// Always fetch fresh data (do not return cached value here)
 		const expansion = observation?.includeLoanEvidence ? '&expand=due_date' : '';
 		let res: Response;

@@ -148,9 +148,16 @@ export const getItem = query(
 	v.object({
 		...CheckoutCommandSchema.entries,
 		// Isolate each Book Info request from any cached or still in-flight query.
-		bookInfoLookup: v.optional(v.object({ id: v.number(), includeLoanEvidence: v.boolean() }))
+		bookInfoLookup: v.optional(v.object({ id: v.number(), includeLoanEvidence: v.boolean() })),
+		// Use a fresh pre-scan observation for each Return lookup.
+		returnLookupId: v.optional(v.number())
 	}),
-	async ({ barcode, context, bookInfoLookup }) => {
+	async ({ barcode, context, bookInfoLookup, returnLookupId }) => {
+		if (returnLookupId !== undefined)
+			return lms.getItem(barcode, context, {
+				includeLoanEvidence: true,
+				allowMetadataFallback: true
+			});
 		const mode = bookInfoLookup && getConfig().checkout?.security_sync;
 		const observation = mode === 'observe' || mode === 'sync' ? bookInfoLookup : undefined;
 		return lms.getItem(barcode, context, observation);
