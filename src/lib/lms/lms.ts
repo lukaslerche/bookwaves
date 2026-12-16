@@ -121,8 +121,11 @@ export interface CheckoutContext {
 	borrower?: string;
 }*/
 
-/** Metadata for read-only Book Info observations; keep item details out of diagnostics. */
-export type BookInfoObservationLookup = { includeLoanEvidence: boolean };
+/** Metadata for read-only Book Info and pre-scan Return observations; keep item details out of diagnostics. */
+export type ItemObservationLookup = {
+	includeLoanEvidence: boolean;
+	allowMetadataFallback?: boolean;
+};
 
 export interface LibraryManagementSystem {
 	loginUser(user: string, loginSecret?: string): Promise<boolean>;
@@ -148,7 +151,7 @@ export interface LibraryManagementSystem {
 	getItem(
 		barcode: string,
 		context?: CheckoutContext,
-		observation?: BookInfoObservationLookup
+		observation?: ItemObservationLookup
 	): Promise<MediaItem | null>;
 	/**
 	 * Get the fees for a user

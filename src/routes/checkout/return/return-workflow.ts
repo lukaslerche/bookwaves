@@ -32,6 +32,7 @@ export type ReturnView = {
 		status: 'checking' | 'returning' | 'success' | 'failed';
 		message: string;
 		directive?: SessionItem['directive'];
+		returnWithoutLoan?: boolean;
 		rfidWarning?: string;
 		canReturn: boolean;
 		canRetry: boolean;
@@ -90,6 +91,7 @@ export function createReturnWorkflow(options: Options) {
 					(row.blocked ? 'failed' : row.returning ? 'returning' : 'checking'),
 				message: rowMessage(row),
 				directive: row.outcome?.directive,
+				returnWithoutLoan: row.outcome?.returnWithoutLoan,
 				rfidWarning: row.outcome?.rfidWarning,
 				retrying: row.retrying,
 				canReturn: manual && readyToReturn(row),
@@ -322,6 +324,7 @@ export function createReturnWorkflow(options: Options) {
 			);
 			return;
 		}
+		const returnWithoutLoan = media.loanEvidence === 'not-on-loan';
 		const current = presentations.readyTag(presentation);
 		const rfidWarning =
 			!closed && current
@@ -333,8 +336,10 @@ export function createReturnWorkflow(options: Options) {
 				status: 'success',
 				mediaItem: result.item ?? media,
 				directive: result.directive ?? result.item?.returnDirective ?? null,
-				message:
-					localized(result.messageKey) ?? result.message ?? m.successfully_returned_message(),
+				message: returnWithoutLoan
+					? m.return_without_loan_message()
+					: (localized(result.messageKey) ?? result.message ?? m.successfully_returned_message()),
+				returnWithoutLoan,
 				rfidWarning
 			},
 			tag

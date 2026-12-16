@@ -215,6 +215,8 @@
 	"barcode": "Barcode",
 	"successfully_borrowed_message": "Erfolgreich ausgeliehen",
 	"successfully_returned_message": "Erfolgreich zurückgegeben",
+	"items_not_on_loan": "Erfasste Medien, die nicht ausgeliehen waren",
+	"return_without_loan_message": "Dieses Medium war nicht ausgeliehen. Es wurde keine neue Rückgabe erfasst.",
 	"error_item_not_found": "Buch nicht gefunden",
 	"error_item_not_available": "Buch ist nicht verfügbar",
 	"error_item_not_borrowed": "Buch ist nicht ausgeliehen",

@@ -215,6 +215,8 @@
 	"barcode": "Barcode",
 	"successfully_borrowed_message": "Successfully borrowed",
 	"successfully_returned_message": "Successfully returned",
+	"items_not_on_loan": "Scanned items that were not on loan",
+	"return_without_loan_message": "This item was not on loan. No new return was recorded.",
 	"error_item_not_found": "Item not found",
 	"error_item_not_available": "Item is not available",
 	"error_item_not_borrowed": "Item is not currently borrowed",

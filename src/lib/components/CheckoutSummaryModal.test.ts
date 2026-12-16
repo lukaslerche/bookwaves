@@ -111,6 +111,37 @@ it('shows the red cart only for the successful return, even with an RFID warning
 	expect(body).not.toContain(yellow.image);
 });
 
+it('shows an accepted scan-in with no loan separately from newly returned books', async () => {
+	const message = 'This item was not on loan. No new return was recorded.';
+	const { body } = await render(CheckoutSummaryModal, {
+		props: {
+			idleTimeoutSeconds: 60,
+			onConfirm: () => {},
+			session: {
+				type: 'return',
+				startedAt: 0,
+				items: [
+					item('success', '1'),
+					{
+						...item('success', '2'),
+						message,
+						returnWithoutLoan: true,
+						directive: yellow,
+						rfidWarning: 'RFID update pending'
+					}
+				]
+			}
+		}
+	});
+
+	expect(body).toMatch(/Successfully\s+returned:\s*1/);
+	expect(body).toContain('Scanned items that were not on loan');
+	expect(body).toContain(message);
+	expect(body).toContain(yellow.message);
+	expect(body).toContain('RFID update pending');
+	expect(body).not.toContain('could not be processed');
+});
+
 it('does not invent a cart or shelfmark for a successful return', async () => {
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {

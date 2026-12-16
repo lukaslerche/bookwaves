@@ -1,3 +1,7 @@
+<script module lang="ts">
+	let nextReturnLookupId = 0;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { goto } from '$app/navigation';
@@ -5,7 +9,7 @@
 	import ReturnCart from '#lib/components/ReturnCart.svelte';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
-	import { Check, BookUp, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
+	import { Check, BookUp, Info, RefreshCw, TriangleAlert, X } from '@lucide/svelte';
 	import type { PageProps } from './$types';
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { fly, fade } from 'svelte/transition';
@@ -83,6 +87,9 @@
 		getContext: () => checkoutContext,
 		getWarning: () => workflowWarning,
 		async lookup(barcode, context, refresh) {
+			if (checkoutProfileRequired) {
+				return await getItem({ barcode, context, returnLookupId: ++nextReturnLookupId });
+			}
 			const request = getItem({ barcode, context });
 			if (refresh || !autoReturn) await request.refresh();
 			return await request;
@@ -309,8 +316,17 @@
 											</div>
 										{:else if item.status === 'success'}
 											<div class="flex flex-col gap-3 py-2">
-												<div class="flex items-center gap-2 text-lg font-semibold text-success">
-													<Check class="shrink-0" aria-hidden="true" />
+												<div
+													class={[
+														'flex items-center gap-2 text-lg font-semibold',
+														item.returnWithoutLoan ? 'text-info' : 'text-success'
+													]}
+												>
+													{#if item.returnWithoutLoan}
+														<Info class="shrink-0" aria-hidden="true" />
+													{:else}
+														<Check class="shrink-0" aria-hidden="true" />
+													{/if}
 													<span class="text-left">{item.message}</span>
 												</div>
 												{#if item.rfidWarning || item.retrying}
