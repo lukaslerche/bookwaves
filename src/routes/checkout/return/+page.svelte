@@ -4,6 +4,7 @@
 
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { openAccountAfterCheckout } from '../summary-navigation.js';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import ReturnCart from '#lib/components/ReturnCart.svelte';
@@ -400,5 +401,6 @@
 		session={currentSession}
 		{idleTimeoutSeconds}
 		onConfirm={handleSummaryConfirm}
+		onViewAccount={(signal) => openAccountAfterCheckout('return', page.url.search, signal)}
 	/>
 {/if}

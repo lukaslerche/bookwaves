@@ -167,6 +167,8 @@
 	"enter_your_password": "Enter your password",
 	"logging_in": "Logging in",
 	"login": "Login",
+	"finish_and_view_account": "Done and view account",
+	"checkout_account_open_failed": "Unable to open the account page. Please try again or close the summary.",
 	"finish_and_logout": "Finish & Logout",
 	"close": "Close",
 	"reader": "Reader",

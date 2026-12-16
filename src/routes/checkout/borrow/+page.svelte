@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { openAccountAfterCheckout } from '../summary-navigation.js';
 	import RFIDItem from '#lib/components/RFIDItem.svelte';
 	import LoginModal from '#lib/components/LoginModal.svelte';
 	import CheckoutSummaryModal from '#lib/components/CheckoutSummaryModal.svelte';
@@ -509,6 +510,7 @@
 			session={currentSession}
 			{idleTimeoutSeconds}
 			onConfirm={handleSummaryConfirm}
+			onViewAccount={(signal) => openAccountAfterCheckout('borrow', page.url.search, signal)}
 		/>
 	{/if}
 {/if}

@@ -4,6 +4,8 @@ import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import type { SessionItem } from '#lib/stores/checkout-session.js';
 import CheckoutSummaryModal from './CheckoutSummaryModal.svelte';
 
+const actions = { onConfirm: () => {}, onViewAccount: async () => {} };
+
 const yellow = {
 	binId: 'main',
 	label: 'Yellow cart',
@@ -34,11 +36,27 @@ function classesForText(html: string, text: string) {
 	return element?.[1].split(/\s+/);
 }
 
+it.each(['borrow', 'return'] as const)(
+	'offers a separate account action after %s',
+	async (type) => {
+		const { body } = await render(CheckoutSummaryModal, {
+			props: {
+				idleTimeoutSeconds: 60,
+				...actions,
+				session: { type, startedAt: 0, items: [item('success', '1')] }
+			}
+		});
+
+		expect(body).toMatch(/<button[^>]*>\s*Done and view account\s*<\/button>/);
+		expect(body).toMatch(/<button[^>]*>\s*Finish &amp; Logout\s*<\/button>/);
+	}
+);
+
 it('shows the configured summary timeout', async () => {
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 90,
-			onConfirm: () => {},
+			...actions,
 			session: { type: 'borrow', startedAt: 0, items: [] }
 		}
 	});
@@ -59,7 +77,7 @@ it.each([
 		const { body } = await render(CheckoutSummaryModal, {
 			props: {
 				idleTimeoutSeconds: seconds,
-				onConfirm: () => {},
+				...actions,
 				session: { type: 'return', startedAt: 0, items: [] }
 			}
 		});
@@ -76,7 +94,7 @@ it('shows the red cart only for the successful return, even with an RFID warning
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: {
 				type: 'return',
 				startedAt: 0,
@@ -116,7 +134,7 @@ it('shows an accepted scan-in with no loan separately from newly returned books'
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: {
 				type: 'return',
 				startedAt: 0,
@@ -146,7 +164,7 @@ it('does not invent a cart or shelfmark for a successful return', async () => {
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: {
 				type: 'return',
 				startedAt: 0,
@@ -175,7 +193,7 @@ it('shows both recorded returns when different media IDs shared an EPC', async (
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: { type: 'return', startedAt: 0, items }
 		}
 	});
@@ -191,7 +209,7 @@ it('shows only the latest saved outcome when legacy entries have the same Checko
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: { type: 'return', startedAt: 0, items: [latest, older] }
 		}
 	});
@@ -205,7 +223,7 @@ it('keeps the original shelfmark style and omits the return cart for Borrow', as
 	const { body } = await render(CheckoutSummaryModal, {
 		props: {
 			idleTimeoutSeconds: 60,
-			onConfirm: () => {},
+			...actions,
 			session: {
 				type: 'borrow',
 				startedAt: 0,

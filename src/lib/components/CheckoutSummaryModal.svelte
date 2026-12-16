@@ -12,12 +12,16 @@
 		session: CheckoutSession;
 		idleTimeoutSeconds: number;
 		onConfirm: () => void;
+		onViewAccount: (signal: AbortSignal) => Promise<void>;
 	};
 
-	let { session, idleTimeoutSeconds, onConfirm }: Props = $props();
+	let { session, idleTimeoutSeconds, onConfirm, onViewAccount }: Props = $props();
 	const timeoutSeconds = untrack(() => idleTimeoutSeconds);
 	let countdownSeconds = $state(timeoutSeconds);
-	let didConfirm = false;
+	let leaving = $state(false);
+	let accountError = $state(false);
+	let openingAccount = $state(false);
+	let accountNavigation: AbortController | undefined;
 
 	const items = $derived(latestSessionItems(session.items));
 	const acceptedItems = $derived(items.filter((item) => item.status === 'success'));
@@ -40,10 +44,26 @@
 	});
 
 	function handleConfirm() {
-		if (didConfirm) return;
-		didConfirm = true;
+		if (leaving) return;
+		leaving = true;
+		accountNavigation?.abort();
 		idleCountdown.stop();
 		onConfirm();
+	}
+
+	async function handleViewAccount() {
+		if (leaving || openingAccount) return;
+		const controller = new AbortController();
+		accountNavigation = controller;
+		openingAccount = true;
+		accountError = false;
+		try {
+			await onViewAccount(controller.signal);
+		} catch {
+			if (!controller.signal.aborted) accountError = true;
+		} finally {
+			openingAccount = false;
+		}
 	}
 
 	onMount(() => {
@@ -51,6 +71,7 @@
 	});
 
 	onDestroy(() => {
+		accountNavigation?.abort();
 		idleCountdown.stop();
 	});
 </script>
@@ -66,10 +87,28 @@
 			class="modal-action mt-0 mb-6 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
 		>
 			<IdleCountdownWarning remainingSeconds={countdownSeconds} onStay={idleCountdown.reset} />
-			<button class="btn btn-block btn-accent sm:w-auto" onclick={handleConfirm}>
-				{acceptedItems.length > 0 ? m.finish_and_logout() : m.close()}
-			</button>
+			<div class="flex flex-wrap gap-2">
+				<button
+					type="button"
+					class="btn btn-block btn-outline sm:w-auto"
+					disabled={leaving || openingAccount}
+					onclick={handleViewAccount}
+				>
+					{m.finish_and_view_account()}
+				</button>
+				<button
+					type="button"
+					class="btn btn-block btn-accent sm:w-auto"
+					disabled={leaving}
+					onclick={handleConfirm}
+				>
+					{acceptedItems.length > 0 ? m.finish_and_logout() : m.close()}
+				</button>
+			</div>
 		</div>
+		{#if accountError}
+			<p class="mb-4 text-error" role="alert">{m.checkout_account_open_failed()}</p>
+		{/if}
 
 		{#each [{ group: successfulItems, withoutLoan: false }, { group: noLoanItems, withoutLoan: true }] as { group, withoutLoan } (withoutLoan)}
 			{#if group.length > 0}

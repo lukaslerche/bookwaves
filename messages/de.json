@@ -167,6 +167,8 @@
 	"enter_your_password": "Gib dein Passwort ein",
 	"logging_in": "Wird angemeldet",
 	"login": "Anmelden",
+	"finish_and_view_account": "Fertigstellen und Konto anzeigen",
+	"checkout_account_open_failed": "Das Konto konnte nicht geöffnet werden. Bitte versuchen Sie es erneut oder schließen Sie die Übersicht.",
 	"finish_and_logout": "Fertigstellen & abmelden",
 	"close": "Schließen",
 	"reader": "Lesegerät",
