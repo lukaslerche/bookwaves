@@ -9,6 +9,7 @@ import {
 	isKnownMiddlewareType,
 	unknownMiddlewareTypeMessage
 } from '#lib/reader/middlewareTypes.js';
+import { number } from 'valibot';
 
 // Deliberately does not import '#lib/server/logger.js' here: that module calls getConfig() at
 // module-evaluation time to resolve its log level, so importing it back into this file would
@@ -31,6 +32,7 @@ export type LoginValidationImplementation = 'campus_id';
 export interface GateConfig {
 	show_all_detected_items?: boolean;
 	compact?: boolean;
+	alarm_hold_seconds?: number;
 }
 
 export interface TaggingWhitelistConfig {
@@ -225,7 +227,8 @@ const VALID_LOGIN_MODES: LoginMode[] = [
 ];
 export const DEFAULT_GATE_CONFIG: Required<GateConfig> = {
 	show_all_detected_items: true,
-	compact: false
+	compact: false,
+	alarm_hold_seconds: 2
 };
 const DEFAULT_TAGGING_CONFIG: Required<TaggingConfig> = {
 	whitelist: {
@@ -359,7 +362,11 @@ function parseGateConfig(data: LMSConfig): GateConfig {
 				? data.gate.show_all_detected_items
 				: DEFAULT_GATE_CONFIG.show_all_detected_items,
 		compact:
-			typeof data.gate?.compact === 'boolean' ? data.gate.compact : DEFAULT_GATE_CONFIG.compact
+			typeof data.gate?.compact === 'boolean' ? data.gate.compact : DEFAULT_GATE_CONFIG.compact,
+		alarm_hold_seconds:
+			typeof data.gate?.alarm_hold_seconds === 'number' && data.gate.alarm_hold_seconds >= 0
+				? data.gate.alarm_hold_seconds
+				: DEFAULT_GATE_CONFIG.alarm_hold_seconds
 	};
 }
 
@@ -995,6 +1002,7 @@ checkout:
 gate:
   show_all_detected_items: true # If false, only secured items are shown/warned
   compact: false
+  alarm_hold_seconds: 2 # Keep secured items and the alarm visible this long after they leave (URL param alarm_hold overrides)
 
 tagging:
   whitelist:

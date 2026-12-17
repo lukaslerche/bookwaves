@@ -44,7 +44,9 @@
 	// same reader_not_configured state.
 	const readerConfigProblem = $derived(getReaderConfigProblem(data.readerConfig.middlewareType));
 
-	// TODO: Hide them after a timeout
+	// Keep secured items (and the red alarm) visible a bit longer after they leave the field
+	const alarmHoldMs = $derived(data.gateConfig.alarmHoldMs);
+	const pendingRemovals = new Map<string, ReturnType<typeof setTimeout>>();
 
 	function playWarningSound() {
 		if (audioElement) {
@@ -87,16 +89,34 @@
 			switch (event.type) {
 				case 'added':
 					clientLogger.info('New item detected:', event.item.id);
+					// Item is back in the field: cancel a pending delayed removal
+					clearTimeout(pendingRemovals.get(event.item.id));
+					pendingRemovals.delete(event.item.id);
 					detectedItems = [event.item, ...detectedItems.filter((i) => i.id !== event.item.id)];
 					// Play warning sound if item is secured
 					if (event.item.secured) {
 						playWarningSound();
 					}
 					break;
-				case 'removed':
+				case 'removed': {
 					clientLogger.info('Item removed:', event.item.id);
-					detectedItems = detectedItems.filter((i) => i.id !== event.item.id);
+					const removedId = event.item.id;
+					const wasSecured = detectedItems.find((i) => i.id === removedId)?.secured;
+					if (wasSecured) {
+						// Keep the secured item (and the alarm) for ALARM_HOLD_MS
+						clearTimeout(pendingRemovals.get(removedId));
+						pendingRemovals.set(
+							removedId,
+							setTimeout(() => {
+								pendingRemovals.delete(removedId);
+								detectedItems = detectedItems.filter((i) => i.id !== removedId);
+							}, alarmHoldMs)
+						);
+					} else {
+						detectedItems = detectedItems.filter((i) => i.id !== removedId);
+					}
 					break;
+				}
 				case 'updated':
 				case 'stable':
 				case 'unstable':
@@ -112,6 +132,8 @@
 			readerUnsubscribe();
 			readerUnsubscribe = null;
 		}
+		pendingRemovals.forEach((timer) => clearTimeout(timer));
+		pendingRemovals.clear();
 	});
 </script>
 
