@@ -17,6 +17,8 @@
 	let detectedItems: Array<RFIDData> = $state([]);
 	const compact = $derived(data.gateConfig.compact);
 	const hasSecuredItems = $derived(detectedItems.some((item) => item.secured));
+	// With the item list hidden, the red alarm box fills the screen down to the bottom
+	const fillAlert = $derived(data.gateConfig.hideItemList && hasSecuredItems);
 	const hasUnknownSecurity = $derived(
 		detectedItems.some((item) => typeof item.secured !== 'boolean')
 	);
@@ -140,7 +142,11 @@
 {#snippet returnToDeskAlert()}
 	{#if hasSecuredItems}
 		<div
-			class={['alert border-4 border-white alert-error text-white shadow-2xl', !compact && 'mt-8']}
+			class={[
+				'alert border-4 border-white alert-error text-white shadow-2xl',
+				!compact && 'mt-8',
+				fillAlert && 'flex-1'
+			]}
 		>
 			<AlertTriangle class="h-16 w-16 shrink-0" />
 			<div>
@@ -157,13 +163,14 @@
 	<source src="/warning.ogg" type="audio/ogg" />
 </audio>
 
-<div class="app-page-bg-gate min-h-screen p-8">
+<div class={['app-page-bg-gate min-h-screen p-8', fillAlert && 'flex flex-col']}>
 	<div
 		class={[
 			'mx-auto max-w-7xl',
 			compact &&
 				hasDetections &&
-				'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-x-8'
+				'lg:grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] lg:items-start lg:gap-x-8',
+			fillAlert && 'flex w-full flex-1 flex-col'
 		]}
 	>
 		{#if readerWarning}
@@ -220,52 +227,54 @@
 		</div>
 
 		{#if !compact || hasDetections}
-			<div class={compact ? 'flex min-w-0 flex-col gap-4' : 'contents'}>
+			<div class={[compact ? 'flex min-w-0 flex-col gap-4' : 'contents', fillAlert && 'flex-1 lg:self-stretch']}>
 				{#if compact}
 					{@render returnToDeskAlert()}
 				{/if}
-				<div class="card bg-base-100 shadow-2xl">
-					<div class="card-body p-0">
-						<ul class="">
-							<li class="menu-title px-8 py-6 text-xl opacity-70">
-								<span class="text-2xl">{listTitle}</span>
-							</li>
-							{#each visibleItems as item (item.id)}
-								<li
-									class="border-t border-base-200"
-									in:fly={{ y: -10, duration: 160 }}
-									out:fade={{ duration: 120 }}
-									animate:flip={{ duration: 200 }}
-								>
-									<div class="p-6 hover:bg-base-200 {item.secured ? 'bg-error/10' : ''}">
-										<RFIDItem
-											{item}
-											highlight={item.secured}
-											showBadges={false}
-											showBin={false}
-											showCover={!compact}
-											showShelfmark={data.gateConfig.showShelfmark}
-										/>
-									</div>
+				{#if !data.gateConfig.hideItemList}
+					<div class="card bg-base-100 shadow-2xl">
+						<div class="card-body p-0">
+							<ul class="">
+								<li class="menu-title px-8 py-6 text-xl opacity-70">
+									<span class="text-2xl">{listTitle}</span>
 								</li>
-							{:else}
-								<li class="px-8 py-16 text-center">
-									<div class="flex flex-col items-center gap-6 opacity-60">
-										<Lock class="h-24 w-24 text-base-content/30" />
-										<p class="text-3xl font-semibold">{emptyMessage}</p>
-										<p class="text-xl">
-											{showAllDetectedItems
-												? m.gate_is_clear()
-												: hasUnknownSecurity
-													? m.security_bit_state_unknown()
-													: m.no_secured_items_require_attention()}
-										</p>
-									</div>
-								</li>
-							{/each}
-						</ul>
+								{#each visibleItems as item (item.id)}
+									<li
+										class="border-t border-base-200"
+										in:fly={{ y: -10, duration: 160 }}
+										out:fade={{ duration: 120 }}
+										animate:flip={{ duration: 200 }}
+									>
+										<div class="p-6 hover:bg-base-200 {item.secured ? 'bg-error/10' : ''}">
+											<RFIDItem
+												{item}
+												highlight={item.secured}
+												showBadges={false}
+												showBin={false}
+												showCover={!compact}
+												showShelfmark={data.gateConfig.showShelfmark}
+											/>
+										</div>
+									</li>
+								{:else}
+									<li class="px-8 py-16 text-center">
+										<div class="flex flex-col items-center gap-6 opacity-60">
+											<Lock class="h-24 w-24 text-base-content/30" />
+											<p class="text-3xl font-semibold">{emptyMessage}</p>
+											<p class="text-xl">
+												{showAllDetectedItems
+													? m.gate_is_clear()
+													: hasUnknownSecurity
+														? m.security_bit_state_unknown()
+														: m.no_secured_items_require_attention()}
+											</p>
+										</div>
+									</li>
+								{/each}
+							</ul>
+						</div>
 					</div>
-				</div>
+				{/if}
 			</div>
 		{/if}
 
