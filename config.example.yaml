@@ -269,6 +269,11 @@ gate:
   show_all_detected_items: true # If false, only secured items are shown/warned
   # Hide covers, put logo/status beside the list on wide screens, and hide the list only with no detections.
   compact: false
+  alarm_hold_seconds: 2 # Keep secured items and the red alarm visible this many seconds after they leave the gate.
+  # 0 = remove immediately (previous behaviour). URL param ?alarm_hold=<seconds> overrides it per screen.
+  hide_item_list: false # If true, only the red alarm and "back to the desk" are shown, without the list of media.
+  
+  
 
 tagging:
   label_format_as_location: false # Set true to show Location / Standort instead of Format; options are unchanged.
